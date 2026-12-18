@@ -1,0 +1,232 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url).pathname;
+
+async function addFiles(page: Page, ...names: string[]) {
+  await page.locator('#picker').setInputFiles(names.map(fixture));
+}
+
+const row = (page: Page, name: string) => page.locator('.file', { hasText: name });
+const group = (page: Page, cat: string) => page.locator(`.group[data-category="${cat}"]`);
+
+async function download(page: Page, r: Locator) {
+  const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('link', { name: /Download/ }).click()]);
+  return { name: dl.suggestedFilename(), bytes: readFileSync((await dl.path())!) };
+}
+
+async function convertAll(page: Page) {
+  await page.getByRole('button', { name: /^Convert \d+ files?$/ }).click();
+}
+
+test('loads without any converter, then fetches only the one a file needs', async ({ page }) => {
+  const wasm: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('.wasm')) wasm.push(r.url().split('/').pop()!); });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Drop files here to convert them' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(wasm, 'no engine on first load').toHaveLength(0);
+
+  await addFiles(page, 'sample.png');
+  // Prefetch starts before Convert is clicked: our engine plus libwebp.
+  await expect.poll(() => wasm.length).toBe(2);
+  expect(wasm.some((w) => w.startsWith('image_rs_engine'))).toBe(true);
+  expect(wasm.some((w) => w.startsWith('ffmpeg') || w.startsWith('data_rs'))).toBe(false);
+
+  await group(page, 'image').getByRole('combobox', { name: 'Convert image to' }).selectOption('jpeg');
+  await convertAll(page);
+  await expect(row(page, 'sample.png')).toHaveAttribute('data-status', 'done');
+
+  const { name, bytes } = await download(page, row(page, 'sample.png'));
+  expect(name).toBe('sample.jpg');
+  expect([...bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+});
+
+test('lossy WebP through libwebp, lossless at quality 100', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'sample.png');
+  const g = group(page, 'image');
+  await g.getByRole('combobox', { name: 'Convert image to' }).selectOption('webp');
+  await g.getByRole('slider', { name: 'Quality' }).fill('50');
+  await convertAll(page);
+  const r = row(page, 'sample.png');
+  await expect(r).toHaveAttribute('data-status', 'done');
+  const lossy = (await download(page, r)).bytes;
+  expect(lossy.subarray(8, 16).toString('latin1')).toBe('WEBPVP8 '); // VP8 = lossy
+
+  await g.getByRole('slider', { name: 'Quality' }).fill('100');
+  await expect(g).toContainText('(lossless)');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done');
+  const lossless = (await download(page, r)).bytes;
+  expect(lossless.subarray(8, 16).toString('latin1')).toBe('WEBPVP8L'); // VP8L = lossless
+});
+
+test('converts SVG with a size bound, and zips several results', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'sample.svg', 'sample.png');
+  const g = group(page, 'image');
+  await g.getByRole('combobox', { name: 'Convert images to' }).selectOption('png');
+  await g.getByLabel('Maximum width').fill('240');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(2);
+
+  const { bytes } = await download(page, row(page, 'sample.svg'));
+  expect(bytes.readUInt32BE(16)).toBe(240);
+  expect(bytes.readUInt32BE(20)).toBe(160);
+
+  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all as zip' }).click()]);
+  expect(zip.suggestedFilename()).toBe('converted.zip');
+});
+
+test('data and documents: JSON to YAML, CSV to JSON, Markdown to HTML', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'people.json', 'stock.csv', 'notes.md');
+  await expect(group(page, 'data')).toContainText('2 data files');
+  await expect(group(page, 'document')).toContainText('1 document');
+  // Defaults never convert a file into its own format.
+  await expect(row(page, 'people.json').locator('select.to')).toHaveValue('yaml');
+  await expect(row(page, 'notes.md').locator('select.to')).toHaveValue('html');
+
+  await row(page, 'people.json').locator('select.to').selectOption('yaml');
+  await row(page, 'stock.csv').locator('select.to').selectOption('json');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(3);
+
+  const yaml = (await download(page, row(page, 'people.json'))).bytes.toString();
+  expect(yaml).toMatch(/name: Ada/);
+  const json = JSON.parse((await download(page, row(page, 'stock.csv'))).bytes.toString());
+  expect(json).toEqual([{ sku: 'A-1', qty: 2, price: 1.5 }, { sku: 'B-7', qty: 10, price: 0.99 }]);
+  const html = await download(page, row(page, 'notes.md'));
+  expect(html.name).toBe('notes.html');
+  expect(html.bytes.toString()).toContain('<title>Release notes</title>');
+});
+
+test('video: copy into MKV, extract MP3, re-encode to WebM with progress', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await addFiles(page, 'clip.mp4');
+  const r = row(page, 'clip.mp4');
+  const to = r.locator('select.to');
+  await expect(to).toHaveValue('webm');
+
+  await to.selectOption('mkv');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  const mkv = (await download(page, r)).bytes;
+  expect([...mkv.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+
+  await to.selectOption('mp3');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+  const mp3 = await download(page, r);
+  expect(mp3.name).toBe('clip.mp3');
+  expect(mp3.bytes.subarray(0, 3).toString('latin1')).toBe('ID3');
+
+  await to.selectOption('webm');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  const webm = (await download(page, r)).bytes;
+  expect(webm.includes(Buffer.from('webm'))).toBe(true);
+});
+
+test('audio and animated GIF go through ffmpeg', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await addFiles(page, 'tone.wav', 'anim.gif');
+  await expect(row(page, 'anim.gif').locator('.from')).toHaveText('GIF*');
+
+  await row(page, 'tone.wav').locator('select.to').selectOption('opus');
+  await row(page, 'anim.gif').locator('select.to').selectOption('mp4');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(2, { timeout: 60_000 });
+
+  const opus = (await download(page, row(page, 'tone.wav'))).bytes;
+  expect(opus.subarray(0, 4).toString('latin1')).toBe('OggS');
+  expect(opus.includes(Buffer.from('OpusHead'))).toBe(true);
+  const mp4 = (await download(page, row(page, 'anim.gif'))).bytes;
+  expect(mp4.subarray(4, 8).toString('latin1')).toBe('ftyp');
+});
+
+test('changing a setting offers to convert again', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'sample.png');
+  const g = group(page, 'image');
+  await g.getByRole('combobox', { name: 'Convert image to' }).selectOption('jpeg');
+  await convertAll(page);
+  await expect(row(page, 'sample.png')).toHaveAttribute('data-status', 'done');
+  await expect(page.getByRole('button', { name: 'All converted' })).toBeDisabled();
+
+  await g.getByRole('slider', { name: 'Quality' }).fill('30');
+  await expect(row(page, 'sample.png').locator('.state')).toHaveText('Settings changed');
+  await expect(page.getByRole('button', { name: 'Convert 1 file' })).toBeEnabled();
+});
+
+test('explains files it cannot read', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'notes.txt');
+  const r = row(page, 'notes.txt');
+  await expect(r).toHaveAttribute('data-status', 'unsupported');
+  await expect(r.locator('.state')).toHaveText('This file type isn’t supported.');
+  await expect(page.locator('#groups')).toBeHidden();
+});
+
+test('theme switch: follows the system, and remembers a choice', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+  const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  expect(await bg()).toBe('rgb(19, 23, 29)');
+
+  await page.getByRole('button', { name: 'Light theme' }).click();
+  expect(await bg()).toBe('rgb(245, 248, 250)');
+  await expect(page.getByRole('button', { name: 'Light theme' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.reload();
+  expect(await bg()).toBe('rgb(245, 248, 250)');
+  await page.getByRole('button', { name: 'Match system theme' }).click();
+  expect(await bg()).toBe('rgb(19, 23, 29)');
+});
+
+test('works offline once a converter has been used', async ({ page, context }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15_000 });
+
+  await addFiles(page, 'sample.png', 'people.json');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(2);
+  await expect(page.locator('[data-engine="image-rs"]')).toContainText('saved for offline use');
+  await expect(page.locator('[data-engine="data-rs"]')).toContainText('saved for offline use');
+  await expect(page.locator('[data-engine="ffmpeg"]')).toContainText('downloads the first time');
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#app-status')).toHaveText('Works offline');
+
+  await addFiles(page, 'sample.png', 'stock.csv');
+  await group(page, 'image').getByRole('combobox', { name: 'Convert image to' }).selectOption('bmp');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(2);
+  const { bytes } = await download(page, row(page, 'sample.png'));
+  expect(bytes.subarray(0, 2).toString('latin1')).toBe('BM');
+});
+
+test('a long video conversion shows progress and can be cancelled', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await addFiles(page, 'long.mp4');
+  const r = row(page, 'long.mp4');
+  await r.locator('select.to').selectOption('webm');
+  await convertAll(page);
+
+  await expect(r.locator('.state')).toHaveText(/Converting \d+%/, { timeout: 60_000 });
+  await expect(r.locator('.bar')).toBeVisible();
+  await r.getByRole('button', { name: 'Cancel' }).click();
+  await expect(r).toHaveAttribute('data-status', 'ready');
+  await expect(r.locator('.state')).toHaveText('Cancelled');
+
+  // ffmpeg restarts cleanly after being stopped.
+  await r.locator('select.to').selectOption('mkv');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+});
