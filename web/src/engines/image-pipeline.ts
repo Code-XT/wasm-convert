@@ -40,6 +40,19 @@ export function imagePipeline(upfront: Codec[], onDemand: Codec[], workers = def
   const fonts: Record<string, string> = text ? FONTS : {};
   return {
     assetUrls: () => [worker, ...upfront.map(url), ...Object.values(fonts)],
+    saveExtras: () =>
+      new Promise<void>((resolve, reject) => {
+        // A throwaway worker: importing glue starts nothing, and no wasm loads.
+        const w = new Worker(worker, { type: 'module' });
+        const done = (fn: () => void) => {
+          w.terminate();
+          fn();
+        };
+        w.onmessage = (e: MessageEvent<{ ok: boolean; error?: string }>) =>
+          done(() => (e.data.ok ? resolve() : reject(new Error(e.data.error))));
+        w.onerror = () => done(() => reject(new Error('could not save the converter for offline use')));
+        w.postMessage({ id: 1, type: 'prefetch', codecs: [...upfront, ...onDemand] });
+      }),
     async load(): Promise<Engine> {
       const compiled = await Promise.all(upfront.map((c) => compileWasm(url(c))));
       const modules = Object.fromEntries(upfront.map((c, i) => [c, compiled[i]]));

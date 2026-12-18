@@ -421,3 +421,50 @@ test('video to GIF defaults to 480p, and the Resolution menu changes it', async 
   await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
   expect(gifSize((await download(page, r)).bytes)).toEqual([1280, 720]);
 });
+
+test('"Save all" makes every converter work offline, and asks to keep storage', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    (window as unknown as { persistCalls: number }).persistCalls = 0;
+    const storage = navigator.storage;
+    storage.persist = async () => {
+      (window as unknown as { persistCalls: number }).persistCalls++;
+      return true;
+    };
+    storage.persisted = async () => false;
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15_000 });
+
+  const saveAll = page.getByRole('button', { name: /^Save all converters for offline use/ });
+  await saveAll.click();
+  await expect(page.locator('[data-engine]')).toHaveCount(8);
+  await expect(page.locator('[data-engine]').filter({ hasText: 'saved for offline use' })).toHaveCount(8, { timeout: 120_000 });
+  await expect(saveAll).toBeHidden();
+  expect(await page.evaluate(() => (window as unknown as { persistCalls: number }).persistCalls)).toBeGreaterThan(0);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#app-status')).toHaveText('Works offline');
+
+  const jobs: [string, string][] = [
+    ['sample.png', 'avif'], // AVIF encoder
+    ['text.svg', 'png'], // SVG text build and its fonts
+    ['photo.heic', 'webp'], // HEIC decoder, plus the WebP codec it loads on demand
+    ['two-pages.pdf', 'png'], // PDF engine
+    ['people.json', 'yaml'], // data
+    ['notes.md', 'docx'], // documents
+    ['tone.wav', 'mp3'], // ffmpeg
+  ];
+  await addFiles(page, ...jobs.map(([f]) => f));
+  for (const [f, to] of jobs) await row(page, f).locator('select.to').selectOption(to);
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="converting"], .file[data-status="queued"]')).toHaveCount(0, { timeout: 60_000 });
+  const failed: string[] = [];
+  for (const [f, to] of jobs) {
+    if ((await row(page, f).getAttribute('data-status')) !== 'done') {
+      failed.push(`${f} -> ${to}: ${await row(page, f).locator('.state').textContent()}`);
+    }
+  }
+  expect(failed).toEqual([]);
+});

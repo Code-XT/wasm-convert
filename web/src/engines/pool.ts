@@ -5,7 +5,9 @@ import type { ConvertOpts, ConvertOutput } from './types';
 export type WorkerRequest =
   | { id: number; type: 'init'; modules: Record<string, WebAssembly.Module>; urls?: Record<string, string> }
   | { id: number; type: 'convert'; input: ArrayBuffer; from: string; to: string; opts: ConvertOpts }
-  | { id: number; type: 'combine'; inputs: ArrayBuffer[]; froms: string[] };
+  | { id: number; type: 'combine'; inputs: ArrayBuffer[]; froms: string[] }
+  /** Image workers: import the codecs' JS glue without starting them, for the offline cache. */
+  | { id: number; type: 'prefetch'; codecs: string[] };
 
 export type WorkerResponse =
   /** `parts` > 1: the output is a zip of that many files (pages). */

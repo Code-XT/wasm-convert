@@ -25,7 +25,9 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
    Rarer codecs are separate: HEIC/AVIF input +830 KB, AVIF output +1.1 MB, PDF +2.2 MB, each only when a file needs it.
    The engine fetched is the one for the output currently chosen.
 3. The service worker stores each engine once used; after that it loads instantly, online or offline.
-   The footer shows each engine's state and can save any of them for offline use ahead of time.
+   The footer shows each engine's state and can save any of them, or all at once, for offline use
+   ahead of time (without starting them). Saving asks the browser to keep the app's storage, so it
+   isn't cleared when the device runs low on space; the installed app asks on launch.
 
 ## Notes on behaviour
 

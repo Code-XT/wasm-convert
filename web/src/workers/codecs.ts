@@ -111,3 +111,19 @@ export async function encodeWebpLossy(module: WebAssembly.Module, px: Pixels, qu
   const data = new Uint8ClampedArray(px.data.buffer as ArrayBuffer, px.data.byteOffset, px.data.byteLength);
   return new Uint8Array(await encodeWebp(new ImageData(data, px.width, px.height), { quality }));
 }
+
+/**
+ * Imports each codec's JS glue without starting it. The glue's file names
+ * exist only in this worker's build, so this is how "save for offline use"
+ * gets the service worker to keep them.
+ */
+export async function prefetchGlue(codecs: string[]): Promise<void> {
+  const glue: Record<string, () => Promise<unknown>[]> = {
+    heif: () => [import('libheif-js/libheif-wasm/libheif.js')],
+    avifDec: () => [import('@jsquash/avif/codec/dec/avif_dec.js')],
+    avifEnc: () => [import('@jsquash/avif/codec/enc/avif_enc.js'), import('@jsquash/avif/meta.js')],
+    // @jsquash/webp picks one of the two at run time.
+    webp: () => [import('@jsquash/webp/codec/enc/webp_enc_simd.js'), import('@jsquash/webp/codec/enc/webp_enc.js')],
+  };
+  await Promise.all(codecs.flatMap((c) => glue[c]?.() ?? []));
+}

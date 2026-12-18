@@ -84,6 +84,7 @@ const zipBtn = $<HTMLButtonElement>('zip');
 const combineBtn = $<HTMLButtonElement>('combine');
 const appStatus = $('app-status');
 const enginesList = $<HTMLUListElement>('engines');
+const saveAllBtn = $<HTMLButtonElement>('save-all');
 const rowTpl = $<HTMLTemplateElement>('row');
 
 const items: Item[] = [];
@@ -736,10 +737,52 @@ async function preload(spec: EngineSpec) {
   renderEngines();
 }
 
+/**
+ * Downloads an engine's files into the offline cache without starting it
+ * (starting ffmpeg alone reserves 1 GB and 32 threads: too much on a phone).
+ */
 async function saveForOffline(spec: EngineSpec) {
-  await preload(spec);
-  await ensureCached(spec);
-  await refreshEngines();
+  void keepStorage();
+  const state = engineState.get(spec.id);
+  if (state === 'cached' || state === 'downloading') return;
+  engineState.set(spec.id, 'downloading');
+  renderEngines();
+  let cached = false;
+  try {
+    cached = await ensureCached(spec);
+  } catch {
+    // reported below
+  }
+  engineState.set(spec.id, cached ? 'cached' : state === 'loaded' ? 'loaded' : 'failed');
+  renderEngines();
+}
+
+let savingAll = false;
+
+/** One engine at a time, so a phone's connection and storage aren't swamped. */
+async function saveAll() {
+  savingAll = true;
+  renderEngines();
+  try {
+    for (const spec of ENGINES) await saveForOffline(spec);
+  } finally {
+    savingAll = false;
+    await refreshEngines();
+  }
+}
+saveAllBtn.addEventListener('click', () => void saveAll());
+
+/**
+ * Asks the browser not to clear the saved app and converters when space runs
+ * low. Chrome decides silently; Firefox may ask the user, so this only runs
+ * after the user chose to save something, or in the installed app.
+ */
+async function keepStorage() {
+  try {
+    if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    // Not supported: nothing to do.
+  }
 }
 
 async function refreshEngines() {
@@ -774,6 +817,13 @@ function renderEngines() {
     }),
   );
 
+  const missing = ENGINES.filter((s) => engineState.get(s.id) !== 'cached');
+  saveAllBtn.hidden = !canCache || missing.length === 0;
+  saveAllBtn.disabled = savingAll;
+  // Engines share some files, so the sum is an upper bound.
+  const total = formatBytes(missing.reduce((n, s) => n + s.approxBytes, 0));
+  saveAllBtn.textContent = savingAll ? 'Saving all converters…' : `Save all converters for offline use (up to ${total})`;
+
   const working = [...engineState.values()].includes('downloading');
   appStatus.dataset.state = working ? 'working' : appOfflineReady ? 'ready' : '';
   appStatus.textContent = working ? 'Downloading converter…' : appOfflineReady ? 'Works offline' : 'Online';
@@ -796,6 +846,8 @@ if ('serviceWorker' in navigator) {
     },
   });
   navigator.serviceWorker.addEventListener('controllerchange', cacheLoadedEngines);
+  // Installed on a phone or desktop: the user means to keep it.
+  if (matchMedia('(display-mode: standalone)').matches) void keepStorage();
 } else {
   appStatus.textContent = 'Offline use isn’t supported in this browser';
 }

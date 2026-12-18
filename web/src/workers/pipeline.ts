@@ -10,7 +10,7 @@ import type { Rgba } from '../engines/image-rs/pkg/image_rs_engine.js';
 import { compileWasm, type WorkerRequest, type WorkerResponse } from '../engines/pool';
 import type { ConvertOpts } from '../engines/types';
 import { FORMATS, type Fmt } from '../formats';
-import { decodeAvif, decodeHeic, encodeAvif, encodeWebpLossy, type Pixels } from './codecs';
+import { decodeAvif, decodeHeic, encodeAvif, encodeWebpLossy, type Pixels, prefetchGlue } from './codecs';
 
 /** The Rust engine's exports, the same in both builds. */
 export interface Rust {
@@ -131,6 +131,11 @@ export function startPipeline(build: Rust) {
 async function onMessage(e: MessageEvent<WorkerRequest>) {
   const m = e.data;
   try {
+    if (m.type === 'prefetch') {
+      await Promise.all([prefetchGlue(m.codecs), m.codecs.includes('pdfium') && import('./pdfium')]);
+      reply({ id: m.id, ok: true });
+      return;
+    }
     if (m.type === 'init') {
       if (!ready) {
         Object.assign(modules, m.modules);

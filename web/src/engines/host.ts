@@ -59,7 +59,8 @@ export async function ensureCached(spec: EngineSpec): Promise<boolean> {
     assetUrls.map(async (u) => {
       // The engine's own download may still be going into the cache (a big
       // file takes a moment); fetching it again then can abort both writes.
-      for (let i = 0; i < 10 && !(await has(u)); i++) await sleep(500);
+      // An engine that isn't loading has nothing in flight to wait for.
+      if (loads.has(spec.id)) for (let i = 0; i < 10 && !(await has(u)); i++) await sleep(500);
       if (await has(u)) return;
       try {
         await (await fetch(u)).arrayBuffer();
@@ -69,7 +70,13 @@ export async function ensureCached(spec: EngineSpec): Promise<boolean> {
       }
     }),
   );
+  if (!extrasSaved.has(spec.id)) {
+    await (await adapter(spec)).saveExtras?.();
+    extrasSaved.add(spec.id);
+  }
   return isCached(spec);
 }
+
+const extrasSaved = new Set<string>();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

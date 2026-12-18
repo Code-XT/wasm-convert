@@ -74,5 +74,10 @@ export interface EngineSpec {
 export interface EngineAdapter {
   /** URLs of the files the engine needs, for offline caching checks. */
   assetUrls(): string[];
+  /**
+   * Fetches what the engine loads only on demand and whose addresses only its
+   * worker knows (codec glue), so the service worker keeps it for offline use.
+   */
+  saveExtras?(): Promise<void>;
   load(): Promise<Engine>;
 }
