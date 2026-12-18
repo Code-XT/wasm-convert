@@ -22,7 +22,7 @@ export function getEngine(spec: EngineSpec): Promise<Engine> {
   if (!p) {
     p = adapter(spec).then(async (a) => {
       const engine = await a.load();
-      void ensureCached(spec);
+      ensureCached(spec).catch(() => {}); // best effort; the footer shows the state
       return engine;
     });
     // A failed download can be retried later.
@@ -52,8 +52,24 @@ export async function isCached(spec: EngineSpec): Promise<boolean> {
  */
 export async function ensureCached(spec: EngineSpec): Promise<boolean> {
   if (!navigator.serviceWorker?.controller) return false;
-  if (await isCached(spec)) return true;
   const assetUrls = (await adapter(spec)).assetUrls();
-  await Promise.all(assetUrls.map((u) => fetch(u).then((r) => r.arrayBuffer())));
+  const cache = await caches.open(ENGINE_CACHE);
+  const has = (u: string) => cache.match(new URL(u, location.href).href).then(Boolean);
+  await Promise.all(
+    assetUrls.map(async (u) => {
+      // The engine's own download may still be going into the cache (a big
+      // file takes a moment); fetching it again then can abort both writes.
+      for (let i = 0; i < 10 && !(await has(u)); i++) await sleep(500);
+      if (await has(u)) return;
+      try {
+        await (await fetch(u)).arrayBuffer();
+      } catch {
+        await sleep(1000);
+        if (!(await has(u))) await (await fetch(u)).arrayBuffer();
+      }
+    }),
+  );
   return isCached(spec);
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

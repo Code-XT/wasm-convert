@@ -240,7 +240,11 @@ test('PDF: pages to pictures, split into pages, and combine with images', async 
 
 test('video: copy into MKV, extract MP3, re-encode to WebM with progress', async ({ page }) => {
   test.setTimeout(120_000);
+  const threads: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('ffmpeg-core.worker-')) threads.push(r.url()); });
   await page.goto('/');
+  // The preview server sends COOP/COEP, so the multithreaded ffmpeg runs.
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
   await addFiles(page, 'clip.mp4');
   const r = row(page, 'clip.mp4');
   const to = r.locator('select.to');
@@ -264,6 +268,36 @@ test('video: copy into MKV, extract MP3, re-encode to WebM with progress', async
   await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
   const webm = (await download(page, r)).bytes;
   expect(webm.includes(Buffer.from('webm'))).toBe(true);
+
+  // H.264 re-encode (a size bound forces it): x264 is the encoder most prone
+  // to deadlock in the threaded build.
+  await group(page, 'video').getByRole('combobox', { name: 'Resolution' }).selectOption('360');
+  await to.selectOption('mp4');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
+  expect(threads.length, 'thread workers started').toBeGreaterThan(1);
+});
+
+test('without cross-origin isolation, video falls back to single-threaded ffmpeg', async ({ page }) => {
+  test.setTimeout(90_000);
+  // A server that doesn't send COOP/COEP.
+  await page.route('**/*', async (route) => {
+    const res = await route.fetch();
+    const headers = { ...res.headers() };
+    delete headers['cross-origin-embedder-policy'];
+    delete headers['cross-origin-opener-policy'];
+    await route.fulfill({ response: res, headers });
+  });
+  const cores: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('ffmpeg-core')) cores.push(r.url().split('/').pop()!); });
+  await page.goto('/');
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(false);
+  await addFiles(page, 'clip.mp4');
+  await row(page, 'clip.mp4').locator('select.to').selectOption('webm');
+  await convertAll(page);
+  await expect(row(page, 'clip.mp4')).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  expect(cores.some((c) => c.includes('.worker-')), 'no thread workers').toBe(false);
+  expect(cores.some((c) => c.endsWith('.wasm'))).toBe(true);
 });
 
 test('audio and animated GIF go through ffmpeg', async ({ page }) => {

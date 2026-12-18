@@ -1,0 +1,5 @@
+# Netlify / Cloudflare Pages: cross-origin isolation, so video conversion
+# can use threads. Other servers: see "Hosting" in the README.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

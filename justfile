@@ -59,7 +59,7 @@ size: build
     check "image engine" "$(cat image_rs_engine_bg-*.wasm webp_enc_simd-*.wasm | gzip -9 | wc -c)" 2097152
     check "data engine" "$(gzip -9 -c data_rs_engine_bg-*.wasm | wc -c)" 524288
     check "docs engine" "$(gzip -9 -c docs_rs_engine_bg-*.wasm | wc -c)" 524288
-    check "ffmpeg core" "$(gzip -9 -c ffmpeg-core-*.wasm | wc -c)" 12582912
+    for f in ffmpeg-core-*.wasm; do check "ffmpeg core ($f)" "$(gzip -9 -c "$f" | wc -c)" 12582912; done
     check "HEIC and AVIF decoders" "$(cat libheif-*.wasm avif_dec-*.wasm | gzip -9 | wc -c)" 1048576
     check "AVIF encoder" "$(gzip -9 -c avif_enc-*.wasm | wc -c)" 1310720
     check "PDF engine" "$(cat pdfium-*.wasm pdfium.worker-*.js | gzip -9 | wc -c)" 2621440

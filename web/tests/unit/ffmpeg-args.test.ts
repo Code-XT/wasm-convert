@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioBitrate, buildArgs, fitFilter, lastError, parseProbe } from '../../src/engines/ffmpeg/args';
+import { audioBitrate, buildArgs, fitFilter, lastError, parseProbe, threadArgs } from '../../src/engines/ffmpeg/args';
 
 const H264_AAC = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/job1/input.mp4':
   Duration: 00:01:02.50, start: 0.000000, bitrate: 1205 kb/s
@@ -98,5 +98,20 @@ describe('helpers', () => {
   it('lastError finds the useful line', () => {
     expect(lastError(['frame=1', '[libx264] Error: width not divisible by 2', 'Conversion failed!'])).toBe('Conversion failed!');
     expect(lastError(['all good'])).toBe('ffmpeg could not convert this file');
+  });
+});
+
+describe('threadArgs', () => {
+  it('keeps decoder + encoder + filter threads well inside the 32-thread pool', () => {
+    for (const cores of [1, 2, 4, 12, 64]) {
+      const { input, output } = threadArgs(cores);
+      const t = Number(input[1]);
+      expect(t).toBeGreaterThanOrEqual(1);
+      expect(t * 2 + 2).toBeLessThanOrEqual(16);
+      expect(output).toEqual(['-threads', String(t), '-filter_threads', '1', '-filter_complex_threads', '1']);
+    }
+    // x264 deadlocks in the threaded build from 6 threads up.
+    expect(threadArgs(12).input).toEqual(['-threads', '4']);
+    expect(threadArgs(64).output[1]).toBe('4');
   });
 });

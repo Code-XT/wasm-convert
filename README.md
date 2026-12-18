@@ -87,6 +87,34 @@ just test         # cargo test (all engines) + vitest + Playwright
 just size         # check size budgets
 ```
 
+## Hosting
+
+Any static file server works: `just build`, then serve `web/dist/`. Two response headers make the page
+*cross-origin isolated*, which lets video conversion use threads (H.264 re-encoding measured about 1.6×
+faster on a 12-core machine; WebM gains little). Without them everything still works, with single-threaded video.
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+Send them on every response (the workers need them too). `.wasm` files must be served as
+`application/wasm`. The dev and preview servers already send both headers; `web/public/_headers` covers
+Netlify and Cloudflare Pages. Elsewhere:
+
+```nginx
+add_header Cross-Origin-Opener-Policy same-origin always;
+add_header Cross-Origin-Embedder-Policy require-corp always;
+```
+
+```caddy
+header Cross-Origin-Opener-Policy same-origin
+header Cross-Origin-Embedder-Policy require-corp
+```
+
+The app loads nothing from other origins, so `require-corp` blocks nothing. Anything added later from
+another origin (analytics, a CDN font) would need a `Cross-Origin-Resource-Policy` header or CORS.
+
 ## Licences
 
 Our code: MIT. ffmpeg.wasm's core is built with x264/x265 and is **GPL-2.0-or-later**: publishing the
@@ -96,6 +124,6 @@ libwebp and libavif (via jSquash) are BSD/Apache. Noto fonts: SIL Open Font Lice
 
 ## Known limits
 
-- ffmpeg.wasm runs single-threaded: video re-encoding is several times slower than native ffmpeg.
-  Inputs over 1.5 GB are refused.
+- Video re-encoding is slower than native ffmpeg, and slower again without the headers above
+  (single-threaded). Inputs over 1.5 GB are refused.
 - Animated GIFs need the looping marker to be recognised as animated (nearly all have it).

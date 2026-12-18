@@ -6,8 +6,17 @@ import { ENGINE_CACHE } from './src/engines/cache.ts';
 // Engines (worker chunks + .wasm) are NOT precached: they download the first
 // time a conversion needs them, and the service worker keeps them from then on.
 
+// Cross-origin isolation, so video can use the multithreaded ffmpeg build.
+// Production servers must send the same headers (see the README).
+const isolation = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
+
 export default defineConfig({
   base: './',
+  server: { headers: isolation },
+  preview: { headers: isolation },
   worker: {
     format: 'es',
     // Code split inside a worker (codec glue loaded on demand) is engine code

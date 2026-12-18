@@ -1,15 +1,29 @@
 import { FFFSType, FFmpeg } from '@ffmpeg/ffmpeg';
-import coreUrl from '@ffmpeg/core?url';
-import wasmUrl from '@ffmpeg/core/wasm?url';
+import stCoreUrl from '@ffmpeg/core?url';
+import stWasmUrl from '@ffmpeg/core/wasm?url';
+import mtCoreUrl from '@ffmpeg/core-mt?url';
+import mtWasmUrl from '@ffmpeg/core-mt/wasm?url';
+import mtWorkerUrl from '@ffmpeg/core-mt/worker?url&no-inline';
 
 import { FORMATS } from '../../formats';
 import { Queue } from '../../queue';
 import type { Engine } from '../types';
-import { buildArgs, lastError, parseProbe } from './args';
+import { buildArgs, lastError, parseProbe, threadArgs } from './args';
 
-export const assetUrls = () => [coreUrl, wasmUrl];
+/**
+ * Threads need SharedArrayBuffer, which browsers only allow on a
+ * cross-origin isolated page (served with COOP and COEP headers; see the
+ * README). Elsewhere the single-threaded build is used: same codecs, slower.
+ */
+export const threaded = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
 
-/** ffmpeg.wasm (single-threaded) addresses at most 2 GB, and needs room to work. */
+const core = threaded
+  ? { coreURL: mtCoreUrl, wasmURL: mtWasmUrl, workerURL: mtWorkerUrl }
+  : { coreURL: stCoreUrl, wasmURL: stWasmUrl };
+
+export const assetUrls = () => Object.values(core);
+
+/** ffmpeg.wasm addresses at most 2 GB, and needs room to work. */
 const MAX_INPUT = 1.5 * 1024 ** 3;
 
 let instance: Promise<FFmpeg> | null = null;
@@ -22,7 +36,7 @@ function get(): Promise<FFmpeg> {
       log.push(message);
       if (log.length > 400) log.splice(0, 200);
     });
-    await ff.load({ coreURL: coreUrl, wasmURL: wasmUrl });
+    await ff.load(core);
     return ff;
   })();
   instance.catch(() => (instance = null));
@@ -76,7 +90,8 @@ export async function load(): Promise<Engine> {
           if (!probe.video && !probe.audio) throw new Error('no audio or video found in this file');
           if (FORMATS[to].category === 'audio' && !probe.audio) throw new Error('this video has no sound to extract');
 
-          const args = ['-hide_banner', '-y', '-i', input, ...buildArgs(from, to, opts, probe), output];
+          const t = threaded ? threadArgs(navigator.hardwareConcurrency || 4) : { input: [], output: [] };
+          const args = ['-hide_banner', '-y', ...t.input, '-i', input, ...buildArgs(from, to, opts, probe), ...t.output, output];
           log = [];
           ff.on('progress', progress);
           const code = await ff.exec(args);

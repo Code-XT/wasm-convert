@@ -87,6 +87,22 @@ function vf(filters: (string | null)[]): string[] {
  * Streams are copied untouched when the target container accepts them and
  * nothing needs resizing: that is near-instant even for large files.
  */
+/**
+ * Thread caps for the multithreaded build. Its 32 threads are made up front
+ * and can't grow mid-job; left to itself ffmpeg sizes decoder, filter and
+ * encoder threads by core count each, and on a 12-core machine that already
+ * exceeds 32 and the job deadlocks. x264 also fans out internally and hangs
+ * from 6 threads up (measured), so: half the cores, at most 4, for decoding
+ * and encoding, and one thread for filters.
+ */
+export function threadArgs(cores: number): { input: string[]; output: string[] } {
+  const t = String(Math.max(1, Math.min(4, Math.floor(cores / 2))));
+  return {
+    input: ['-threads', t],
+    output: ['-threads', t, '-filter_threads', '1', '-filter_complex_threads', '1'],
+  };
+}
+
 export function buildArgs(from: Fmt, to: Fmt, o: ConvertOpts, probe: Probe): string[] {
   const fit = fitFilter(o);
   const hasAudio = !!probe.audio;
