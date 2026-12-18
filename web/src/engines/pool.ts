@@ -3,7 +3,7 @@ import type { ConvertOpts } from './types';
 
 /** Messages every engine worker understands. */
 export type WorkerRequest =
-  | { id: number; type: 'init'; modules: Record<string, WebAssembly.Module> }
+  | { id: number; type: 'init'; modules: Record<string, WebAssembly.Module>; urls?: Record<string, string> }
   | { id: number; type: 'convert'; input: ArrayBuffer; from: string; to: string; opts: ConvertOpts };
 
 export type WorkerResponse =
@@ -21,7 +21,7 @@ class Slot {
   dead = false;
   private pending = new Map<number, Pending>();
 
-  constructor(url: string, modules: Record<string, WebAssembly.Module>) {
+  constructor(url: string, modules: Record<string, WebAssembly.Module>, urls: Record<string, string>) {
     this.worker = new Worker(url, { type: 'module' });
     this.worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const m = e.data;
@@ -38,7 +38,7 @@ class Slot {
       e.preventDefault();
       this.kill(new Error(e.message || 'the converter stopped unexpectedly'));
     };
-    this.ready = this.call({ id: 0, type: 'init', modules });
+    this.ready = this.call({ id: 0, type: 'init', modules, urls });
   }
 
   call(msg: WorkerRequest, transfer: Transferable[] = []): Promise<Uint8Array | undefined> {
@@ -68,7 +68,16 @@ export class WorkerPool {
   private idle: Slot[] = [];
   private queue: Queue;
 
-  constructor(private url: string, private modules: Record<string, WebAssembly.Module>, size: number) {
+  /**
+   * `modules` are compiled up front and shared; `urls` name modules a worker
+   * compiles itself only if a job needs them.
+   */
+  constructor(
+    private url: string,
+    private modules: Record<string, WebAssembly.Module>,
+    size: number,
+    private urls: Record<string, string> = {},
+  ) {
     this.queue = new Queue(size);
   }
 
@@ -97,7 +106,7 @@ export class WorkerPool {
   }
 
   private take(): Slot {
-    const s = this.idle.pop() ?? new Slot(this.url, this.modules);
+    const s = this.idle.pop() ?? new Slot(this.url, this.modules, this.urls);
     if (!this.slots.includes(s)) this.slots.push(s);
     return s;
   }
@@ -108,7 +117,20 @@ export class WorkerPool {
   }
 }
 
-export async function compileWasm(url: string): Promise<WebAssembly.Module> {
+const compiled = new Map<string, Promise<WebAssembly.Module>>();
+
+/** Fetches and compiles a wasm file, once per URL (engines share some). */
+export function compileWasm(url: string): Promise<WebAssembly.Module> {
+  let p = compiled.get(url);
+  if (!p) {
+    p = compileOnce(url);
+    p.catch(() => compiled.delete(url));
+    compiled.set(url, p);
+  }
+  return p;
+}
+
+async function compileOnce(url: string): Promise<WebAssembly.Module> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`could not download the converter (${res.status})`);
   if (WebAssembly.compileStreaming && res.headers.get('content-type')?.startsWith('application/wasm')) {

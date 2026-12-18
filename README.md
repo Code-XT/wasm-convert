@@ -7,6 +7,8 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 | Kind | Reads | Writes | Engine |
 |---|---|---|---|
 | Images | PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, QOI, TGA, PNM, SVG | PNG, JPEG, WebP (lossy or lossless), GIF, BMP, TIFF, ICO, QOI, TGA, PNM | `image-rs` (Rust) + libwebp |
+| Photos | HEIC, AVIF | the image formats above | libheif, libavif (dav1d) + `image-rs` |
+| AVIF output | any image or photo | AVIF | libavif (aom) + `image-rs` |
 | Data | JSON, YAML, TOML, CSV, TSV, XML | any of those | `data-rs` (Rust) |
 | Documents | Markdown | HTML | `data-rs` (Rust) |
 | Audio | MP3, M4A, OGG, Opus, FLAC, WAV | any of those | ffmpeg.wasm |
@@ -18,6 +20,8 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 1. The first page load is only the app shell: about 14 KB of JS (gzipped), no converter.
 2. Dropping a file starts downloading the engine that reads it, while you pick the output:
    images ~940 KB, data and documents ~370 KB, audio and video ~10 MB (all gzipped).
+   Rarer codecs are separate: HEIC/AVIF input +830 KB, AVIF output +1.1 MB, each only when a file needs it.
+   The engine fetched is the one for the output currently chosen.
 3. The service worker stores each engine once used; after that it loads instantly, online or offline.
    The footer shows each engine's state and can save any of them for offline use ahead of time.
 
@@ -31,6 +35,8 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
   text. The CSV delimiter (`,` `;` tab `|`) is guessed. Nested objects become `a.b` columns in CSV. XML uses
   `@attr` and `#text` keys, and repeated elements become lists. TOML has no null, so empty fields are dropped.
 - **WebP:** quality below 100 uses libwebp (lossy); 100 is lossless.
+- **HEIC/AVIF:** the primary image is converted (not bursts or depth maps), at 8 bits per channel.
+  AVIF output uses quality 1-99 lossy, 100 lossless; encoding is slower than other formats.
 
 ## Layout
 
@@ -63,18 +69,17 @@ just dev          # build wasm + Vite dev server
 just preview      # production build at http://localhost:4173 (offline mode works here)
 just test         # cargo test (both engines) + vitest + Playwright
 just size         # check size budgets
-just build-wasm avif   # optional AVIF output in the Rust image engine (+340 KB, ~7 s per megapixel)
 ```
 
 ## Licences
 
 Our code: MIT. ffmpeg.wasm's core is built with x264/x265 and is **GPL-2.0-or-later**: publishing the
 site means offering that part under the GPL (its source is public at github.com/ffmpegwasm/ffmpeg.wasm).
-libwebp (via jSquash) is BSD/Apache.
+libwebp and libavif (via jSquash) are BSD/Apache. libheif and libde265 (via libheif-js) are
+**LGPL-3.0**: they're shipped as separate, replaceable wasm files, as the LGPL asks.
 
 ## Known limits
 
-- No AVIF or HEIC input. AVIF output is opt-in (slow in wasm).
 - ffmpeg.wasm runs single-threaded: video re-encoding is several times slower than native ffmpeg.
   Inputs over 1.5 GB are refused.
 - Text inside SVGs isn't drawn yet (no fonts are bundled).

@@ -15,7 +15,7 @@ const fake = (id: string, conversions: ConversionGroup[]): EngineSpec => ({
 const engines = [
   fake('img', [{ from: ['png', 'gif'], to: ['png', 'jpeg', 'webp', 'gif'] }]),
   fake('text', [{ from: ['json', 'yaml'], to: ['json', 'yaml'] }, { from: ['md'], to: ['html'] }]),
-  fake('av', [{ from: ['gif'], to: ['mp4', 'webp', 'gif'], animated: true }]),
+  fake('av', [{ from: ['gif'], to: ['mp4', 'webp', 'gif'], needs: 'animated' }]),
 ];
 
 describe('registry', () => {

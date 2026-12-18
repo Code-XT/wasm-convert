@@ -8,6 +8,8 @@ export interface ConvertOpts {
   maxHeight?: number;
   /** JSON and XML: indented (true) or compact (false). */
   pretty?: boolean;
+  /** SVG: draw text with the bundled fonts. */
+  svgText?: boolean;
 }
 
 export interface ConvertJob {
@@ -30,8 +32,11 @@ export interface Engine {
 export interface ConversionGroup {
   from: readonly Fmt[];
   to: readonly Fmt[];
-  /** Applies only to animated input (animated GIFs). Preferred when it does. */
-  animated?: boolean;
+  /**
+   * Applies only to input with this trait (animated GIFs, SVGs with text).
+   * Preferred over general groups when it applies.
+   */
+  needs?: 'animated' | 'text';
 }
 
 /**
@@ -51,6 +56,8 @@ export interface EngineSpec {
   cancellable?: boolean;
   /** Reports progress while converting. */
   progress?: boolean;
+  /** Another engine whose files this one reuses (counted in its own size). */
+  uses?: string;
   /** Imports the adapter module. Nothing heavy downloads until `load` runs. */
   adapter(): Promise<EngineAdapter>;
 }

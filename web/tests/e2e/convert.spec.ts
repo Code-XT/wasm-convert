@@ -63,6 +63,38 @@ test('lossy WebP through libwebp, lossless at quality 100', async ({ page }) => 
   expect(lossless.subarray(8, 16).toString('latin1')).toBe('WEBPVP8L'); // VP8L = lossless
 });
 
+test('HEIC and AVIF photos: read, and AVIF written, each engine only when needed', async ({ page }) => {
+  test.setTimeout(90_000);
+  const wasm: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('.wasm')) wasm.push(r.url().split('/').pop()!.replace(/-[\w-]+\.wasm$/, '')); });
+  await page.goto('/');
+
+  await addFiles(page, 'photo.heic', 'photo.avif');
+  await expect.poll(() => wasm.includes('libheif') && wasm.includes('avif_dec')).toBe(true);
+  expect(wasm).not.toContain('avif_enc');
+  await row(page, 'photo.heic').locator('select.to').selectOption('jpeg');
+  await row(page, 'photo.avif').locator('select.to').selectOption('png');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(2, { timeout: 30_000 });
+  const jpg = (await download(page, row(page, 'photo.heic'))).bytes;
+  expect([...jpg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  const png = (await download(page, row(page, 'photo.avif'))).bytes;
+  expect(png.readUInt32BE(16)).toBe(120); // same size as the source PNG
+  expect(png.readUInt32BE(20)).toBe(80);
+
+  // AVIF output: the encoder downloads now, and HEIC input works there too.
+  await addFiles(page, 'sample.png');
+  await row(page, 'photo.heic').locator('select.to').selectOption('avif');
+  await row(page, 'sample.png').last().locator('select.to').selectOption('avif');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(3, { timeout: 60_000 });
+  expect(wasm).toContain('avif_enc');
+  for (const name of ['photo.heic', 'sample.png']) {
+    const avif = (await download(page, row(page, name).last())).bytes;
+    expect(avif.subarray(4, 12).toString('latin1'), name).toBe('ftypavif');
+  }
+});
+
 test('converts SVG with a size bound, and zips several results', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'sample.svg', 'sample.png');

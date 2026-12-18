@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detect, fromExtension, isAnimatedGif, sniff } from '../../src/detect';
+import { detect, fromExtension, isAnimatedGif, sniff, svgHasText } from '../../src/detect';
 
 const b = (...xs: number[]) => new Uint8Array(xs);
 const s = (str: string) => new TextEncoder().encode(str);
@@ -9,7 +9,10 @@ const cat = (...parts: Uint8Array[]) => {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 };
-const ftyp = (brand: string) => cat(b(0, 0, 0, 0x1c), s(`ftyp${brand}`), new Uint8Array(8));
+const ftyp = (brand: string, ...compatible: string[]) => {
+  const body = cat(s(`ftyp${brand}`), new Uint8Array(4), ...compatible.map(s));
+  return cat(b(0, 0, 0, 4 + body.length), body, new Uint8Array(8));
+};
 const bmp = cat(s('BM'), new Uint8Array(12), b(40, 0, 0, 0), new Uint8Array(20));
 
 describe('sniff', () => {
@@ -26,6 +29,8 @@ describe('sniff', () => {
     ['pnm', s('P6\n64 48\n255\n')],
     ['avif', ftyp('avif')],
     ['heic', ftyp('heic')],
+    ['heic', ftyp('mif1', 'heic')],
+    ['avif', ftyp('mif1', 'miaf', 'avif')],
     ['svg', s('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
     ['svg', s('<?xml version="1.0"?>\n<!-- made by hand -->\n<!DOCTYPE svg>\n<svg width="1">')],
     ['mp4', ftyp('isom')],
@@ -77,9 +82,17 @@ describe('detect', () => {
     expect(isAnimatedGif(s('GIF89a'))).toBe(false);
   });
 
-  it('explains HEIC and unknown files', () => {
-    expect(detect(ftyp('heic'), 'IMG_1.HEIC').unsupported).toBe('heic');
+  it('reads HEIC, and explains unknown files', () => {
+    expect(detect(ftyp('heic'), 'IMG_1.HEIC').format).toBe('heic');
+    expect(fromExtension('IMG_2.heif')).toBe('heic');
     expect(detect(s('just text'), 'notes.txt')).toEqual({ format: null, unsupported: 'unknown', by: 'none' });
+  });
+
+  it('spots text in SVG markup', () => {
+    expect(svgHasText('<svg><text x="1">Hi</text></svg>')).toBe(true);
+    expect(svgHasText('<svg><svg:tspan>a</svg:tspan></svg>')).toBe(true);
+    expect(svgHasText('<svg><textPath href="#p"/></svg>')).toBe(true);
+    expect(svgHasText('<svg><rect class="text-box"/><!-- no text --></svg>')).toBe(false);
   });
 });
 

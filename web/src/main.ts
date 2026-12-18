@@ -6,7 +6,7 @@ import { ensureCached, getEngine, isCached } from './engines/host';
 import { ENGINES } from './engines/manifest';
 import type { ConvertOpts, EngineSpec } from './engines/types';
 import { CATEGORIES, FORMATS, formatBytes, outputName, type Category, type Fmt } from './formats';
-import { allReadable, engineFor, readersOf, targetsFor, usesQuality, type Source } from './registry';
+import { allReadable, engineFor, targetsFor, usesQuality, type Source } from './registry';
 import { setupTheme } from './theme';
 import { zipFiles } from './zip';
 
@@ -164,13 +164,19 @@ async function addFiles(files: File[]) {
     render(item);
 
     // Start downloading the engine now, while the user picks a format.
-    if (det.format) for (const spec of readersOf(source(item))) void preload(spec);
+    preloadFor(item);
   }
   layout();
 }
 
-function unsupportedMessage(det: Detection): string {
-  if (det.unsupported === 'heic') return 'HEIC photos can’t be converted yet.';
+/** Downloads the engine the file's current target needs, if it isn't loaded. */
+function preloadFor(item: Item) {
+  if (!item.det.format || !item.target) return;
+  const spec = engineFor(source(item), item.target);
+  if (spec) void preload(spec);
+}
+
+function unsupportedMessage(_det: Detection): string {
   return 'This file type isn’t supported.';
 }
 
@@ -195,6 +201,7 @@ function bindRow(item: Item) {
   sel.addEventListener('change', () => {
     item.target = sel.value as Fmt;
     item.pinned = true;
+    preloadFor(item);
     render(item);
     renderGroups();
   });
@@ -346,6 +353,7 @@ function groupRow(cat: Category, members: Item[], noun: string): HTMLElement {
     for (const item of members) {
       if (item.pinned || isBusy(item)) continue;
       item.target = pickTarget(item);
+      preloadFor(item);
       render(item);
     }
     updateControls();

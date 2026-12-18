@@ -1,7 +1,7 @@
 import { FORMATS, type Fmt } from './formats';
 
-/** Formats we recognise but no engine handles yet, for clearer messages. */
-export type Unsupported = 'heic' | 'unknown';
+/** Files no engine handles. */
+export type Unsupported = 'unknown';
 
 export interface Detection {
   format: Fmt | null;
@@ -11,6 +11,8 @@ export interface Detection {
   by: 'content' | 'extension' | 'none';
   /** A GIF with more than one frame. */
   animated?: boolean;
+  /** An SVG that draws text (needs fonts to render it). */
+  text?: boolean;
 }
 
 /** Bytes read from the start of a file for sniffing. */
@@ -32,7 +34,7 @@ const MP4_BRANDS = ['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc
 const HEIF_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'];
 
 /** Recognises a format from its first bytes, when it has a signature. */
-export function sniff(head: Uint8Array): Fmt | Unsupported | null {
+export function sniff(head: Uint8Array): Fmt | null {
   if (bytes(head, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png';
   if (bytes(head, 0, [0xff, 0xd8, 0xff])) return 'jpeg';
   if (ascii(head, 0, 'GIF87a') || ascii(head, 0, 'GIF89a')) return 'gif';
@@ -47,12 +49,13 @@ export function sniff(head: Uint8Array): Fmt | Unsupported | null {
   if (ascii(head, 0, 'qoif')) return 'qoi';
   if (head[0] === 0x50 && head[1] >= 0x31 && head[1] <= 0x37 && isSpace(head[2])) return 'pnm';
   if (ascii(head, 4, 'ftyp')) {
-    const brand = String.fromCharCode(...head.subarray(8, 12));
-    if (brand === 'avif' || brand === 'avis') return 'avif';
-    if (HEIF_BRANDS.includes(brand)) return 'heic';
-    if (brand === 'M4A ' || brand === 'M4B ') return 'm4a';
-    if (brand === 'qt  ') return 'mov';
-    if (MP4_BRANDS.includes(brand)) return 'mp4';
+    const brands = ftypBrands(head);
+    if (brands.some((b) => b === 'avif' || b === 'avis')) return 'avif';
+    if (brands.some((b) => HEIF_BRANDS.includes(b))) return 'heic';
+    const major = brands[0];
+    if (major === 'M4A ' || major === 'M4B ') return 'm4a';
+    if (major === 'qt  ') return 'mov';
+    if (MP4_BRANDS.includes(major)) return 'mp4';
   }
   if (bytes(head, 0, [0x1a, 0x45, 0xdf, 0xa3])) return contains(head, 'webm', 64) ? 'webm' : 'mkv';
   if (ascii(head, 0, 'OggS')) return contains(head, 'OpusHead', 128) ? 'opus' : 'ogg';
@@ -70,6 +73,14 @@ function sniffText(head: Uint8Array): Fmt | null {
   if (/^<\?xml|^<[A-Za-z_]/.test(text)) return 'xml';
   if (/^[{[]/.test(text)) return 'json';
   return null;
+}
+
+/** The major brand, then the compatible brands, of an ISO-BMFF `ftyp` box. */
+function ftypBrands(head: Uint8Array): string[] {
+  const size = Math.min(((head[0] << 24) | (head[1] << 16) | (head[2] << 8) | head[3]) >>> 0, head.length, 256);
+  const brands = [String.fromCharCode(...head.subarray(8, 12))];
+  for (let at = 16; at + 4 <= size; at += 4) brands.push(String.fromCharCode(...head.subarray(at, at + 4)));
+  return brands;
 }
 
 function isSpace(c: number | undefined) {
@@ -103,9 +114,8 @@ export function fromExtension(name: string): Fmt | null {
 
 export function detect(head: Uint8Array, name: string): Detection {
   const s = sniff(head);
-  if (s === 'heic') return { format: null, unsupported: 'heic', by: 'content' };
   if (s === 'gif') return { format: 'gif', by: 'content', animated: isAnimatedGif(head) };
-  if (s && s !== 'unknown') return { format: s, by: 'content' };
+  if (s) return { format: s, by: 'content' };
   // No signature: TGA, gzipped SVG, and all the text formats.
   const e = fromExtension(name);
   if (e) return { format: e, by: 'extension' };
@@ -114,7 +124,27 @@ export function detect(head: Uint8Array, name: string): Detection {
   return { format: null, unsupported: 'unknown', by: 'none' };
 }
 
+/** Whether SVG markup draws text: <text>, <tspan> or <textPath>. */
+export function svgHasText(markup: string): boolean {
+  return /<(?:\w+:)?(?:text|tspan|textPath)[\s>/]/.test(markup);
+}
+
+/** SVGs above this are scanned only in part; text that late is rare. */
+const SVG_SCAN_LIMIT = 8 * 1024 * 1024;
+
+async function readSvgText(file: File): Promise<string> {
+  const part = file.slice(0, SVG_SCAN_LIMIT);
+  const head = new Uint8Array(await part.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x1f && head[1] === 0x8b && 'DecompressionStream' in self) {
+    const stream = part.stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Response(stream).text().catch(() => '');
+  }
+  return part.text();
+}
+
 export async function detectFile(file: File): Promise<Detection> {
   const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
-  return detect(head, file.name);
+  const d = detect(head, file.name);
+  if (d.format === 'svg') d.text = svgHasText(await readSvgText(file));
+  return d;
 }

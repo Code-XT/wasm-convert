@@ -2,7 +2,7 @@ export type Category = 'image' | 'data' | 'document' | 'audio' | 'video';
 
 export type Fmt =
   // images
-  | 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'tiff' | 'ico' | 'qoi' | 'tga' | 'pnm' | 'avif' | 'svg'
+  | 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'tiff' | 'ico' | 'qoi' | 'tga' | 'pnm' | 'avif' | 'heic' | 'svg'
   // data
   | 'json' | 'yaml' | 'toml' | 'csv' | 'tsv' | 'xml'
   // documents
@@ -37,6 +37,7 @@ export const FORMATS: Record<Fmt, FormatInfo> = {
   tga: f('tga', 'TGA', 'image', 'tga', 'image/x-tga', ['icb', 'vda', 'vst']),
   pnm: f('pnm', 'PNM', 'image', 'ppm', 'image/x-portable-anymap', ['pnm', 'pgm', 'pbm', 'pam']),
   avif: f('avif', 'AVIF', 'image', 'avif', 'image/avif'),
+  heic: f('heic', 'HEIC', 'image', 'heic', 'image/heic', ['heif', 'hif']),
   svg: f('svg', 'SVG', 'image', 'svg', 'image/svg+xml', ['svgz']),
 
   json: f('json', 'JSON', 'data', 'json', 'application/json'),

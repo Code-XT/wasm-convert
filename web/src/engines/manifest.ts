@@ -2,6 +2,7 @@ import type { Fmt } from '../formats';
 import type { EngineSpec } from './types';
 
 const IMAGES_IN: Fmt[] = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm', 'svg'];
+const PHOTOS: Fmt[] = ['heic', 'avif'];
 const IMAGES_OUT: Fmt[] = ['png', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm'];
 const DATA: Fmt[] = ['json', 'yaml', 'toml', 'csv', 'tsv', 'xml'];
 const AUDIO: Fmt[] = ['mp3', 'm4a', 'ogg', 'opus', 'flac', 'wav'];
@@ -21,6 +22,24 @@ export const ENGINES: readonly EngineSpec[] = [
     adapter: () => import('./image-rs/adapter'),
   },
   {
+    id: 'heif',
+    label: 'HEIC and AVIF photos',
+    approxBytes: 830_000,
+    conversions: [{ from: PHOTOS, to: IMAGES_OUT }],
+    qualityFor: ['jpeg', 'webp'],
+    uses: 'image-rs',
+    adapter: () => import('./heif/adapter'),
+  },
+  {
+    id: 'avif-enc',
+    label: 'AVIF encoder',
+    approxBytes: 1_120_000,
+    conversions: [{ from: [...IMAGES_IN, ...PHOTOS], to: ['avif'] }],
+    qualityFor: ['avif'],
+    uses: 'image-rs',
+    adapter: () => import('./avif-enc/adapter'),
+  },
+  {
     id: 'data-rs',
     label: 'Data and documents',
     approxBytes: 375_000,
@@ -38,7 +57,7 @@ export const ENGINES: readonly EngineSpec[] = [
     conversions: [
       { from: VIDEO, to: [...VIDEO, 'gif', 'webp', ...AUDIO] },
       { from: AUDIO, to: AUDIO },
-      { from: ['gif'], to: ['mp4', 'webm', 'webp', 'gif'], animated: true },
+      { from: ['gif'], to: ['mp4', 'webm', 'webp', 'gif'], needs: 'animated' },
     ],
     qualityFor: ['mp4', 'webm', 'mov', 'avi', 'webp', 'mp3', 'm4a', 'ogg', 'opus'],
     cancellable: true,

@@ -4,12 +4,11 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Build both Rust engines to wasm (image features, e.g.: just build-wasm avif)
-build-wasm *features: (build-image features) build-data
+# Build both Rust engines to wasm
+build-wasm: build-image build-data
 
-build-image *features:
-    cd engines/image-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/image-rs/pkg \
-      {{ if features != "" { "-- --features " + features } else { "" } }}
+build-image:
+    cd engines/image-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/image-rs/pkg
     @echo "image engine (gzip): $(gzip -9 -c web/src/engines/image-rs/pkg/image_rs_engine_bg.wasm | wc -c) bytes"
 
 build-data:
@@ -49,3 +48,5 @@ size: build
     check "image engine" "$(cat image_rs_engine_bg-*.wasm webp_enc_simd-*.wasm | gzip -9 | wc -c)" 2097152
     check "data engine" "$(gzip -9 -c data_rs_engine_bg-*.wasm | wc -c)" 524288
     check "ffmpeg core" "$(gzip -9 -c ffmpeg-core-*.wasm | wc -c)" 12582912
+    check "HEIC and AVIF decoders" "$(cat libheif-*.wasm avif_dec-*.wasm | gzip -9 | wc -c)" 1048576
+    check "AVIF encoder" "$(gzip -9 -c avif_enc-*.wasm | wc -c)" 1310720

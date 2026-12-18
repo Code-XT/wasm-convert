@@ -8,17 +8,19 @@ const ORDER = Object.keys(FORMATS) as Fmt[];
 export interface Source {
   format: Fmt;
   animated?: boolean;
+  /** An SVG with text that should be drawn. */
+  text?: boolean;
 }
 
 const src = (s: Fmt | Source): Source => (typeof s === 'string' ? { format: s } : s);
 
 function applies(g: ConversionGroup, s: Source): boolean {
-  return g.from.includes(s.format) && (!g.animated || !!s.animated);
+  return g.from.includes(s.format) && (!g.needs || !!s[g.needs]);
 }
 
 /**
- * The engine for a conversion. For animated input, a group made for
- * animation wins (so an animated GIF stays animated).
+ * The engine for a conversion. A group made for a trait of the input wins
+ * (an animated GIF stays animated, SVG text gets drawn).
  */
 export function engineFor(from: Fmt | Source, to: Fmt, engines = ENGINES): EngineSpec | null {
   const s = src(from);
@@ -26,7 +28,7 @@ export function engineFor(from: Fmt | Source, to: Fmt, engines = ENGINES): Engin
   for (const e of engines) {
     for (const g of e.conversions) {
       if (!applies(g, s) || !g.to.includes(to)) continue;
-      if (g.animated) return e;
+      if (g.needs) return e;
       fallback ??= e;
     }
   }
@@ -46,7 +48,7 @@ export function targetsFor(from: Fmt | Source, engines = ENGINES): Fmt[] {
   return ORDER.filter((f) => set.has(f));
 }
 
-/** Formats any engine reads (animation-only groups included). */
+/** Formats any engine reads (trait-only groups included). */
 export function allReadable(engines = ENGINES): Fmt[] {
   const set = new Set(engines.flatMap((e) => e.conversions.flatMap((g) => g.from)));
   return ORDER.filter((f) => set.has(f));
