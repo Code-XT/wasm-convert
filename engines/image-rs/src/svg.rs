@@ -8,7 +8,14 @@ use crate::convert::MAX_PIXELS;
 /// Renders an SVG. With a size bound the drawing is scaled (up or down) to
 /// fit inside it, since a vector image has no "real" pixel size.
 pub fn render(bytes: &[u8], max_w: u32, max_h: u32) -> Result<RgbaImage, String> {
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &usvg::Resolvers::default())
+    #[cfg(feature = "text")]
+    let fonts = crate::fonts::Resolver::new();
+    let resolvers = usvg::Resolvers {
+        #[cfg(feature = "text")]
+        font: &fonts,
+        ..usvg::Resolvers::default()
+    };
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers)
         .map_err(|e| format!("invalid SVG: {e}"))?;
 
     let size = tree.size();

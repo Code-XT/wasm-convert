@@ -6,6 +6,8 @@
 pub mod convert;
 pub mod formats;
 mod pdf;
+#[cfg(feature = "text")]
+pub mod fonts;
 mod svg;
 
 use wasm_bindgen::prelude::*;
@@ -123,4 +125,11 @@ pub fn encodable_formats() -> String {
 
 fn ids(pred: impl Fn(Fmt) -> bool) -> String {
     Fmt::ALL.into_iter().filter(|f| pred(*f)).map(Fmt::id).collect::<Vec<_>>().join(" ")
+}
+
+/// Adds a font for SVG text (text build only). Returns the number of faces loaded.
+#[cfg(feature = "text")]
+#[wasm_bindgen(js_name = addFont)]
+pub fn add_font(data: Vec<u8>) -> usize {
+    fonts::add_font(data)
 }

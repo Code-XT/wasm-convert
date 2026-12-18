@@ -9,6 +9,11 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+# SVG text, with fonts the app supplies (a separate, optional build).
+text = ["resvg/text", "resvg/fontdb"]
+
 [dependencies]
 # No rayon (no threads in a plain wasm32 build); only the formats we ship.
 image = { version = "0.25.10", default-features = false, features = [
