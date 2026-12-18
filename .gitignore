@@ -1,0 +1,6 @@
+target/
+node_modules/
+dist/
+web/src/engines/*/pkg/
+test-results/
+playwright-report/

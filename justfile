@@ -1,0 +1,51 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# List recipes
+default:
+    @just --list
+
+# Build both Rust engines to wasm (image features, e.g.: just build-wasm avif)
+build-wasm *features: (build-image features) build-data
+
+build-image *features:
+    cd engines/image-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/image-rs/pkg \
+      {{ if features != "" { "-- --features " + features } else { "" } }}
+    @echo "image engine (gzip): $(gzip -9 -c web/src/engines/image-rs/pkg/image_rs_engine_bg.wasm | wc -c) bytes"
+
+build-data:
+    cd engines/data-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/data-rs/pkg
+    @echo "data engine (gzip): $(gzip -9 -c web/src/engines/data-rs/pkg/data_rs_engine_bg.wasm | wc -c) bytes"
+
+# Install web dependencies
+setup:
+    cd web && npm ci
+
+# Dev server with hot reload (no service worker in dev)
+dev: build-wasm
+    cd web && npm run dev
+
+# Production build into web/dist
+build: build-wasm
+    cd web && npm run build
+
+# Serve the production build (offline mode works here)
+preview: build
+    cd web && npm run preview
+
+# All tests: Rust engines, TS unit tests, browser end-to-end
+test: build
+    cd engines/image-rs && cargo test --release
+    cd engines/data-rs && cargo test --release
+    cd web && npm test
+    cd web && npm run e2e
+
+# Fail if the first page load or an engine grows past budget
+size: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd web/dist/assets
+    check() { local name=$1 bytes=$2 budget=$3; echo "$name: $bytes bytes gz (budget $budget)"; [ "$bytes" -le "$budget" ]; }
+    check "initial JS" "$(cat index-*.js | gzip -9 | wc -c)" 51200
+    check "image engine" "$(cat image_rs_engine_bg-*.wasm webp_enc_simd-*.wasm | gzip -9 | wc -c)" 2097152
+    check "data engine" "$(gzip -9 -c data_rs_engine_bg-*.wasm | wc -c)" 524288
+    check "ffmpeg core" "$(gzip -9 -c ffmpeg-core-*.wasm | wc -c)" 12582912
