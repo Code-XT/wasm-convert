@@ -1,0 +1,62 @@
+import type { Fmt } from '../formats';
+
+export interface ConvertOpts {
+  /** 1-100, for lossy targets. */
+  quality?: number;
+  /** Bounding box in pixels. Images and videos are shrunk to fit (SVGs are scaled to fit). */
+  maxWidth?: number;
+  maxHeight?: number;
+  /** JSON and XML: indented (true) or compact (false). */
+  pretty?: boolean;
+}
+
+export interface ConvertJob {
+  file: File;
+  from: Fmt;
+  to: Fmt;
+  opts: ConvertOpts;
+  /** 0-1, for engines that can report it. */
+  onProgress?: (fraction: number) => void;
+  /** Only honoured by engines with `cancellable`. */
+  signal?: AbortSignal;
+}
+
+/** A loaded engine, ready to convert. */
+export interface Engine {
+  convert(job: ConvertJob): Promise<Uint8Array>;
+}
+
+/** A set of inputs that can each become any of a set of outputs. */
+export interface ConversionGroup {
+  from: readonly Fmt[];
+  to: readonly Fmt[];
+  /** Applies only to animated input (animated GIFs). Preferred when it does. */
+  animated?: boolean;
+}
+
+/**
+ * What the UI knows about an engine without downloading it. Every engine,
+ * our own Rust ones or a third-party port, is described the same way.
+ */
+export interface EngineSpec {
+  id: string;
+  /** What the user calls it: "Images", "Audio and video". */
+  label: string;
+  /** Approximate download size (gzipped), shown before downloading. */
+  approxBytes: number;
+  conversions: readonly ConversionGroup[];
+  /** Targets where the quality setting has an effect. */
+  qualityFor: readonly Fmt[];
+  /** Long-running jobs that can be stopped part-way. */
+  cancellable?: boolean;
+  /** Reports progress while converting. */
+  progress?: boolean;
+  /** Imports the adapter module. Nothing heavy downloads until `load` runs. */
+  adapter(): Promise<EngineAdapter>;
+}
+
+export interface EngineAdapter {
+  /** URLs of the files the engine needs, for offline caching checks. */
+  assetUrls(): string[];
+  load(): Promise<Engine>;
+}

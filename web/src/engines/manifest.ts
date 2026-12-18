@@ -1,0 +1,48 @@
+import type { Fmt } from '../formats';
+import type { EngineSpec } from './types';
+
+const IMAGES_IN: Fmt[] = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm', 'svg'];
+const IMAGES_OUT: Fmt[] = ['png', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm'];
+const DATA: Fmt[] = ['json', 'yaml', 'toml', 'csv', 'tsv', 'xml'];
+const AUDIO: Fmt[] = ['mp3', 'm4a', 'ogg', 'opus', 'flac', 'wav'];
+const VIDEO: Fmt[] = ['mp4', 'webm', 'mkv', 'mov', 'avi'];
+
+/**
+ * Every engine the app can use. This file is part of the first page load, so
+ * it holds only descriptions. Each `adapter` import is a separate chunk.
+ */
+export const ENGINES: readonly EngineSpec[] = [
+  {
+    id: 'image-rs',
+    label: 'Images',
+    approxBytes: 960_000,
+    conversions: [{ from: IMAGES_IN, to: IMAGES_OUT }],
+    qualityFor: ['jpeg', 'webp'],
+    adapter: () => import('./image-rs/adapter'),
+  },
+  {
+    id: 'data-rs',
+    label: 'Data and documents',
+    approxBytes: 375_000,
+    conversions: [
+      { from: DATA, to: DATA },
+      { from: ['md'], to: ['html'] },
+    ],
+    qualityFor: [],
+    adapter: () => import('./data-rs/adapter'),
+  },
+  {
+    id: 'ffmpeg',
+    label: 'Audio and video',
+    approxBytes: 10_300_000,
+    conversions: [
+      { from: VIDEO, to: [...VIDEO, 'gif', 'webp', ...AUDIO] },
+      { from: AUDIO, to: AUDIO },
+      { from: ['gif'], to: ['mp4', 'webm', 'webp', 'gif'], animated: true },
+    ],
+    qualityFor: ['mp4', 'webm', 'mov', 'avi', 'webp', 'mp3', 'm4a', 'ogg', 'opus'],
+    cancellable: true,
+    progress: true,
+    adapter: () => import('./ffmpeg/adapter'),
+  },
+];
