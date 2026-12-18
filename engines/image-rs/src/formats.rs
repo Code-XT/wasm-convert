@@ -95,7 +95,8 @@ impl Fmt {
     pub fn can_encode(self) -> bool {
         match self {
             Fmt::Svg => false,
-            Fmt::Avif => cfg!(feature = "avif"),
+            // AVIF goes through libavif in the app (rav1e is far slower in wasm).
+            Fmt::Avif => false,
             _ => true,
         }
     }

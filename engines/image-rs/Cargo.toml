@@ -9,11 +9,6 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[features]
-default = []
-# AVIF encoding through rav1e. Off by default: big and slow on wasm32.
-avif = ["image/avif"]
-
 [dependencies]
 # No rayon (no threads in a plain wasm32 build); only the formats we ship.
 image = { version = "0.25.10", default-features = false, features = [

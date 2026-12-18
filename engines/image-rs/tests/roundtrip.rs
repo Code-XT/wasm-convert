@@ -45,11 +45,6 @@ fn every_pair_round_trips() {
             for to in targets() {
                 let out = convert(&input, Some(from), to, Opts::default())
                     .unwrap_or_else(|e| panic!("{} -> {} (alpha={alpha}): {e}", from.id(), to.id()));
-                if to == Fmt::Avif {
-                    // No AVIF decoder in the engine: check the container instead.
-                    assert_eq!(&out[4..12], b"ftypavif", "{} -> avif", from.id());
-                    continue;
-                }
                 let img = decode(&out, to);
                 assert_eq!(img.dimensions(), (W, H), "{} -> {}", from.id(), to.id());
             }
@@ -110,6 +105,17 @@ fn decode_rgba_shrinks_and_keeps_alpha() {
     let img = image_rs_engine::convert::decode_rgba(&source(true), None, opts).unwrap();
     assert_eq!(img.dimensions(), (16, 12));
     assert!(img.get_pixel(0, 0).0[3] < 32, "alpha kept, not flattened");
+}
+
+#[test]
+fn encode_rgba_applies_bounds_and_alpha_rules() {
+    let px = RgbaImage::from_pixel(40, 20, Rgba([10, 20, 30, 0]));
+    let opts = Opts { max_width: 20, ..Opts::default() };
+    let out = image_rs_engine::convert::encode_rgba(px.clone(), Fmt::Jpeg, opts).unwrap();
+    let img = decode(&out, Fmt::Jpeg);
+    assert_eq!(img.dimensions(), (20, 10));
+    assert!(img.to_rgb8().get_pixel(5, 5).0.iter().all(|&c| c > 245), "flattened on white");
+    assert!(image_rs_engine::convert::encode_rgba(px, Fmt::Svg, Opts::default()).is_err());
 }
 
 const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">

@@ -74,6 +74,21 @@ pub fn decode_rgba(bytes: &[u8], from: Option<Fmt>, opts: Opts) -> Result<image:
     Ok(resize(img, from, Fmt::Png, opts).to_rgba8())
 }
 
+/// Encodes pixels decoded elsewhere (HEIC, AVIF, SVG with text), applying
+/// the same resizing and format rules as `convert`.
+pub fn encode_rgba(img: image::RgbaImage, to: Fmt, opts: Opts) -> Result<Vec<u8>, String> {
+    if !to.can_encode() {
+        return Err(format!("{} files can't be written yet", to.id()));
+    }
+    if img.width() as u64 * img.height() as u64 > MAX_PIXELS {
+        return Err(format!("image is {}x{}; the limit is 100 megapixels", img.width(), img.height()));
+    }
+    // "Png" as the source: never an SVG (already rendered), so bounds shrink only.
+    let img = resize(DynamicImage::ImageRgba8(img), Fmt::Png, to, opts);
+    let img = prepare(img, to);
+    encode(&img, to, opts.quality)
+}
+
 fn decode(bytes: &[u8], from: Fmt, opts: Opts) -> Result<DynamicImage, String> {
     if from == Fmt::Svg {
         return svg::render(bytes, opts.max_width, opts.max_height).map(DynamicImage::ImageRgba8);
@@ -168,10 +183,6 @@ fn encode(img: &DynamicImage, to: Fmt, quality: u8) -> Result<Vec<u8>, String> {
     let mut out = Cursor::new(Vec::new());
     let res = match to {
         Fmt::Jpeg => img.write_with_encoder(JpegEncoder::new_with_quality(&mut out, q)),
-        #[cfg(feature = "avif")]
-        Fmt::Avif => img.write_with_encoder(
-            image::codecs::avif::AvifEncoder::new_with_speed_quality(&mut out, 8, q),
-        ),
         _ => img.write_to(&mut out, to.image_format().expect("raster format")),
     };
     res.map_err(|e| format!("could not encode {}: {e}", to.id()))?;

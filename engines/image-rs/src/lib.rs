@@ -70,6 +70,39 @@ pub fn decode_rgba(bytes: &[u8], from: &str, max_width: u32, max_height: u32) ->
     Ok(Rgba { width: img.width(), height: img.height(), data: img.into_raw() })
 }
 
+/// Encode straight-alpha RGBA pixels (from a decoder outside this crate).
+#[wasm_bindgen(js_name = encodeRgba)]
+pub fn encode_rgba(
+    data: Vec<u8>,
+    width: u32,
+    height: u32,
+    to: &str,
+    quality: u8,
+    max_width: u32,
+    max_height: u32,
+) -> Result<Vec<u8>, JsError> {
+    let to = Fmt::parse(to).ok_or_else(|| JsError::new(&format!("unknown format: {to}")))?;
+    let img = image::RgbaImage::from_raw(width, height, data)
+        .ok_or_else(|| JsError::new("pixel buffer doesn't match the image size"))?;
+    let opts = Opts { quality, max_width, max_height };
+    convert::encode_rgba(img, to, opts).map_err(|e| JsError::new(&e))
+}
+
+/// Shrink pixels from an outside decoder to fit the bounds (before an outside encoder).
+#[wasm_bindgen(js_name = resizeRgba)]
+pub fn resize_rgba(data: Vec<u8>, width: u32, height: u32, max_width: u32, max_height: u32) -> Result<Rgba, JsError> {
+    let img = image::RgbaImage::from_raw(width, height, data)
+        .ok_or_else(|| JsError::new("pixel buffer doesn't match the image size"))?;
+    let bw = if max_width == 0 { u32::MAX } else { max_width };
+    let bh = if max_height == 0 { u32::MAX } else { max_height };
+    let img = if img.width() <= bw && img.height() <= bh {
+        img
+    } else {
+        image::DynamicImage::ImageRgba8(img).resize(bw, bh, image::imageops::FilterType::Lanczos3).to_rgba8()
+    };
+    Ok(Rgba { width: img.width(), height: img.height(), data: img.into_raw() })
+}
+
 /// The detected format id, or an empty string.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
