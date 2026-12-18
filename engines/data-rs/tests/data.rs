@@ -167,17 +167,6 @@ fn every_data_pair_works_on_a_table() {
 }
 
 #[test]
-fn markdown_becomes_a_full_page() {
-    let md = "# Notes & ideas\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [x] done\n\n~~old~~ \"quoted\"\n";
-    let html = conv(md, "md", "html");
-    assert!(html.starts_with("<!DOCTYPE html>"));
-    assert!(html.contains("<title>Notes &amp; ideas</title>"));
-    assert!(html.contains("<table>") && html.contains("<del>old</del>"));
-    assert!(html.contains("checkbox") && html.contains("“quoted”"));
-    assert!(convert(b"# x", "md", "json", Opts::default()).is_err());
-}
-
-#[test]
 fn table_lists_every_pair() {
-    assert_eq!(table(), "json,yaml,toml,csv,tsv,xml>json,yaml,toml,csv,tsv,xml;md>html");
+    assert_eq!(table(), "json,yaml,toml,csv,tsv,xml>json,yaml,toml,csv,tsv,xml");
 }

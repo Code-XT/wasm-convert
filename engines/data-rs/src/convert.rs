@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::{csvfmt, markdown, tomlfmt, xml};
+use crate::{csvfmt, tomlfmt, xml};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Opts {
@@ -19,7 +19,7 @@ pub const DATA: [&str; 6] = ["json", "yaml", "toml", "csv", "tsv", "xml"];
 /// "from>to,to;from>to" for drift checks against the JS manifest.
 pub fn table() -> String {
     let d = DATA.join(",");
-    format!("{d}>{d};md>html")
+    format!("{d}>{d}")
 }
 
 pub fn convert(bytes: &[u8], from: &str, to: &str, opts: Opts) -> Result<Vec<u8>, String> {
@@ -27,12 +27,6 @@ pub fn convert(bytes: &[u8], from: &str, to: &str, opts: Opts) -> Result<Vec<u8>
         .map_err(|_| "the file isn't valid UTF-8 text".to_string())?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
 
-    if from == "md" {
-        return match to {
-            "html" => Ok(markdown::to_html(text).into_bytes()),
-            _ => Err(format!("Markdown can't be converted to {to}")),
-        };
-    }
     if !DATA.contains(&from) {
         return Err(format!("unknown input format: {from}"));
     }

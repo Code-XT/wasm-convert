@@ -135,6 +135,35 @@ test('data and documents: JSON to YAML, CSV to JSON, Markdown to HTML', async ({
   expect(html.bytes.toString()).toContain('<title>Release notes</title>');
 });
 
+test('documents: Markdown to Word and back, web page to Markdown', async ({ page }) => {
+  const wasm: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('.wasm')) wasm.push(r.url().split('/').pop()!); });
+  await page.goto('/');
+  await addFiles(page, 'notes.md');
+  await row(page, 'notes.md').locator('select.to').selectOption('docx');
+  await convertAll(page);
+  await expect(row(page, 'notes.md')).toHaveAttribute('data-status', 'done');
+  const word = await download(page, row(page, 'notes.md'));
+  expect(word.name).toBe('notes.docx');
+  expect(word.bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(wasm.some((w) => w.startsWith('data_rs')), 'documents no longer need the data engine').toBe(false);
+
+  // The Word file goes back in (no extension: recognised by content).
+  await page.locator('#picker').setInputFiles([
+    { name: 'from-word', mimeType: '', buffer: word.bytes },
+    { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Hello</h1><p>A <b>bold</b> <a href="https://x.test">move</a>.</p><script>no()</script>') },
+  ]);
+  await expect(row(page, 'from-word').locator('.pair')).toContainText('Word');
+  await row(page, 'from-word').locator('select.to').selectOption('md');
+  await expect(row(page, 'page.html').locator('select.to')).toHaveValue('md');
+  await convertAll(page);
+  await expect(page.locator('.file[data-status="done"]')).toHaveCount(3);
+  const md = (await download(page, row(page, 'from-word'))).bytes.toString();
+  expect(md).toBe('# Release notes\n\n| Version | Date |\n| --- | --- |\n| 1.0 | today |\n\n- [x] Offline\n');
+  const fromPage = (await download(page, row(page, 'page.html'))).bytes.toString();
+  expect(fromPage).toBe('# Hello\n\nA **bold** [move](https://x.test).\n');
+});
+
 test('video: copy into MKV, extract MP3, re-encode to WebM with progress', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');

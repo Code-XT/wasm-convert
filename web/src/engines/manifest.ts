@@ -41,14 +41,25 @@ export const ENGINES: readonly EngineSpec[] = [
   },
   {
     id: 'data-rs',
-    label: 'Data and documents',
-    approxBytes: 375_000,
+    label: 'Data',
+    approxBytes: 303_000,
     conversions: [
       { from: DATA, to: DATA },
-      { from: ['md'], to: ['html'] },
     ],
     qualityFor: [],
     adapter: () => import('./data-rs/adapter'),
+  },
+  {
+    id: 'docs-rs',
+    label: 'Documents',
+    approxBytes: 286_000,
+    conversions: [
+      { from: ['md'], to: ['html', 'docx'] },
+      { from: ['html'], to: ['md', 'docx'] },
+      { from: ['docx'], to: ['md', 'html'] },
+    ],
+    qualityFor: [],
+    adapter: () => import('./docs-rs/adapter'),
   },
   {
     id: 'ffmpeg',

@@ -3,7 +3,6 @@
 
 pub mod convert;
 mod csvfmt;
-mod markdown;
 mod tomlfmt;
 mod xml;
 

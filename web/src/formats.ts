@@ -6,7 +6,7 @@ export type Fmt =
   // data
   | 'json' | 'yaml' | 'toml' | 'csv' | 'tsv' | 'xml'
   // documents
-  | 'md' | 'html'
+  | 'md' | 'html' | 'docx'
   // audio
   | 'mp3' | 'wav' | 'ogg' | 'flac' | 'm4a' | 'opus'
   // video
@@ -48,7 +48,8 @@ export const FORMATS: Record<Fmt, FormatInfo> = {
   xml: f('xml', 'XML', 'data', 'xml', 'application/xml'),
 
   md: f('md', 'Markdown', 'document', 'md', 'text/markdown', ['markdown', 'mdown', 'mkd']),
-  html: f('html', 'HTML', 'document', 'html', 'text/html', ['htm']),
+  html: f('html', 'HTML', 'document', 'html', 'text/html', ['htm', 'xhtml']),
+  docx: f('docx', 'Word', 'document', 'docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
 
   mp3: f('mp3', 'MP3', 'audio', 'mp3', 'audio/mpeg'),
   wav: f('wav', 'WAV', 'audio', 'wav', 'audio/wav', ['wave']),

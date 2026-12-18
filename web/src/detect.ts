@@ -47,6 +47,8 @@ export function sniff(head: Uint8Array): Fmt | null {
   if (bytes(head, 0, [0x49, 0x49, 0x2a, 0x00]) || bytes(head, 0, [0x4d, 0x4d, 0x00, 0x2a])) return 'tiff';
   if (bytes(head, 0, [0x00, 0x00, 0x01, 0x00]) && head[4] !== 0) return 'ico';
   if (ascii(head, 0, 'qoif')) return 'qoi';
+  // A zip whose first entries name Word's folder. Other zips fall back to the extension.
+  if (bytes(head, 0, [0x50, 0x4b, 0x03, 0x04]) && decode(head, HEAD_BYTES).includes('word/')) return 'docx';
   if (head[0] === 0x50 && head[1] >= 0x31 && head[1] <= 0x37 && isSpace(head[2])) return 'pnm';
   if (ascii(head, 4, 'ftyp')) {
     const brands = ftypBrands(head);
@@ -70,6 +72,7 @@ export function sniff(head: Uint8Array): Fmt | null {
 /** Weak guesses for text formats, used only when the extension says nothing. */
 function sniffText(head: Uint8Array): Fmt | null {
   const text = decode(head).trimStart();
+  if (/^(<!--[\s\S]*?-->\s*)*(<!doctype html|<html[\s>])/i.test(text)) return 'html';
   if (/^<\?xml|^<[A-Za-z_]/.test(text)) return 'xml';
   if (/^[{[]/.test(text)) return 'json';
   return null;
@@ -87,8 +90,8 @@ function isSpace(c: number | undefined) {
   return c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09;
 }
 
-function decode(head: Uint8Array) {
-  return new TextDecoder('utf-8', { fatal: false }).decode(head.subarray(0, 1024));
+function decode(head: Uint8Array, max = 1024) {
+  return new TextDecoder('utf-8', { fatal: false }).decode(head.subarray(0, max));
 }
 
 function looksLikeSvg(head: Uint8Array): boolean {

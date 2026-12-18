@@ -73,6 +73,15 @@ describe('detect', () => {
     expect(detect(s('<root/>'), 'data.xml')).toMatchObject({ format: 'xml', by: 'extension' });
     expect(detect(s('  {"a": 1}'), 'download')).toMatchObject({ format: 'json', by: 'content' });
     expect(detect(s('<?xml version="1.0"?><feed/>'), 'feed')).toMatchObject({ format: 'xml', by: 'content' });
+    expect(detect(s('<!-- saved -->\n<!DOCTYPE html><p>hi'), 'page')).toMatchObject({ format: 'html', by: 'content' });
+    expect(detect(s('<html lang="en">'), 'page')).toMatchObject({ format: 'html', by: 'content' });
+  });
+
+  it('tells Word files from other zips', () => {
+    const zip = (first: string) => cat(b(0x50, 0x4b, 0x03, 0x04), new Uint8Array(26), s(first));
+    expect(sniff(zip('[Content_Types].xml....word/document.xml'))).toBe('docx');
+    expect(sniff(zip('photos/1.jpg'))).toBeNull();
+    expect(detect(zip('photos/1.jpg'), 'Report.DOCX').format).toBe('docx');
   });
 
   it('flags animated GIFs', () => {

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import * as data from '../../src/engines/data-rs/pkg/data_rs_engine.js';
+import * as docs from '../../src/engines/docs-rs/pkg/docs_rs_engine.js';
 import * as image from '../../src/engines/image-rs/pkg/image_rs_engine.js';
 import { ENGINES } from '../../src/engines/manifest';
 import { sniff } from '../../src/detect';
@@ -15,6 +16,7 @@ const wasm = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 beforeAll(() => {
   image.initSync({ module: wasm('../../src/engines/image-rs/pkg/image_rs_engine_bg.wasm') });
   data.initSync({ module: wasm('../../src/engines/data-rs/pkg/data_rs_engine_bg.wasm') });
+  docs.initSync({ module: wasm('../../src/engines/docs-rs/pkg/docs_rs_engine_bg.wasm') });
 });
 
 const SVG = new TextEncoder().encode(
@@ -53,23 +55,36 @@ describe('image-rs wasm build', () => {
   });
 });
 
-describe('data-rs wasm build', () => {
-  const enc = (s: string) => new TextEncoder().encode(s);
-  const dec = (b: Uint8Array) => new TextDecoder().decode(b);
+const enc = (s: string) => new TextEncoder().encode(s);
+const dec = (b: Uint8Array) => new TextDecoder().decode(b);
+const tableOf = (t: string) => t.split(';').map((g) => g.split('>').map((side) => side.split(',')));
 
+describe('docs-rs wasm build', () => {
   it('matches the manifest', () => {
-    const table = data
-      .conversionTable()
-      .split(';')
-      .map((g) => g.split('>').map((side) => side.split(',')));
-    expect(table).toEqual(spec('data-rs').conversions.map((g) => [[...g.from], [...g.to]]));
+    expect(tableOf(docs.conversionTable())).toEqual(spec('docs-rs').conversions.map((g) => [[...g.from], [...g.to]]));
+  });
+
+  it('makes Word files the JS sniffer recognises, and reads them back', () => {
+    const docx = docs.convert(enc('# Hi\n\n- a\n- b'), 'md', 'docx');
+    expect(sniff(docx.subarray(0, 4096))).toBe('docx');
+    expect(dec(docs.convert(docx, 'docx', 'md'))).toBe('# Hi\n\n- a\n- b\n');
+    expect(dec(docs.convert(enc('# Hi'), 'md', 'html'))).toContain('<h1>Hi</h1>');
+  });
+
+  it('throws readable errors', () => {
+    expect(() => docs.convert(enc('nope'), 'docx', 'md')).toThrow(/isn't a Word document/);
+  });
+});
+
+describe('data-rs wasm build', () => {
+  it('matches the manifest', () => {
+    expect(tableOf(data.conversionTable())).toEqual(spec('data-rs').conversions.map((g) => [[...g.from], [...g.to]]));
   });
 
   it('converts and honours the layout option', () => {
     const yaml = dec(data.convert(enc('{"a":[1,2],"b":"x"}'), 'json', 'yaml', true));
     expect(yaml).toContain('a:');
     expect(dec(data.convert(enc(yaml), 'yaml', 'json', false))).toBe('{"a":[1,2],"b":"x"}\n');
-    expect(dec(data.convert(enc('# Hi'), 'md', 'html', true))).toContain('<h1>Hi</h1>');
   });
 
   it('throws readable errors', () => {

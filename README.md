@@ -10,7 +10,7 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 | Photos | HEIC, AVIF | the image formats above | libheif, libavif (dav1d) + `image-rs` |
 | AVIF output | any image or photo | AVIF | libavif (aom) + `image-rs` |
 | Data | JSON, YAML, TOML, CSV, TSV, XML | any of those | `data-rs` (Rust) |
-| Documents | Markdown | HTML | `data-rs` (Rust) |
+| Documents | Markdown, HTML, Word (.docx) | any other of those | `docs-rs` (Rust) |
 | Audio | MP3, M4A, OGG, Opus, FLAC, WAV | any of those | ffmpeg.wasm |
 | Video | MP4, WebM, MKV, MOV, AVI | any of those, plus GIF, animated WebP, and audio only | ffmpeg.wasm |
 | Animated GIF | GIF | MP4, WebM, animated WebP, GIF | ffmpeg.wasm |
@@ -19,7 +19,7 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 
 1. The first page load is only the app shell: about 14 KB of JS (gzipped), no converter.
 2. Dropping a file starts downloading the engine that reads it, while you pick the output:
-   images ~940 KB, data and documents ~370 KB, audio and video ~10 MB (all gzipped).
+   images ~940 KB, data ~300 KB, documents ~290 KB, audio and video ~10 MB (all gzipped).
    Rarer codecs are separate: HEIC/AVIF input +830 KB, AVIF output +1.1 MB, each only when a file needs it.
    The engine fetched is the one for the output currently chosen.
 3. The service worker stores each engine once used; after that it loads instantly, online or offline.
@@ -34,6 +34,11 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 - **Data:** keys keep their order. CSV numbers and true/false become typed values; codes like `007` stay
   text. The CSV delimiter (`,` `;` tab `|`) is guessed. Nested objects become `a.b` columns in CSV. XML uses
   `@attr` and `#text` keys, and repeated elements become lists. TOML has no null, so empty fields are dropped.
+- **Documents:** converted through one small model of headings, paragraphs, emphasis, links, lists,
+  quotes, code, tables and pictures. Layout, fonts and colours are left behind; Word output uses real
+  Word styles (Heading 1, Quote, …), so it restyles cleanly. Pictures in Word files become embedded
+  images in HTML and Markdown, and embedded images go into Word; web images stay links (offline).
+  Web pages lose their scripts, styles and forms.
 - **WebP:** quality below 100 uses libwebp (lossy); 100 is lossless.
 - **HEIC/AVIF:** the primary image is converted (not bursts or depth maps), at 8 bits per channel.
   AVIF output uses quality 1-99 lossy, 100 lossless; encoding is slower than other formats.
@@ -42,7 +47,8 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 
 ```
 engines/image-rs/        Rust: image decode/resize/encode, SVG rendering
-engines/data-rs/         Rust: JSON/YAML/TOML/CSV/TSV/XML through one value model, Markdown -> HTML
+engines/data-rs/         Rust: JSON/YAML/TOML/CSV/TSV/XML through one value model
+engines/docs-rs/         Rust: Markdown/HTML/Word through one document model
 web/
   src/engines/manifest.ts    what each engine converts (pairs, not a cross product); no wasm needed to read it
   src/engines/pool.ts        worker pool sharing modules compiled once on the main thread
@@ -67,7 +73,7 @@ Needs Rust with the `wasm32-unknown-unknown` target, `wasm-pack`, `wasm-bindgen`
 just setup        # npm ci
 just dev          # build wasm + Vite dev server
 just preview      # production build at http://localhost:4173 (offline mode works here)
-just test         # cargo test (both engines) + vitest + Playwright
+just test         # cargo test (all engines) + vitest + Playwright
 just size         # check size budgets
 ```
 

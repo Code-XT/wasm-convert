@@ -5,7 +5,7 @@ default:
     @just --list
 
 # Build both Rust engines to wasm
-build-wasm: build-image build-data
+build-wasm: build-image build-data build-docs
 
 build-image:
     cd engines/image-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/image-rs/pkg
@@ -14,6 +14,10 @@ build-image:
 build-data:
     cd engines/data-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/data-rs/pkg
     @echo "data engine (gzip): $(gzip -9 -c web/src/engines/data-rs/pkg/data_rs_engine_bg.wasm | wc -c) bytes"
+
+build-docs:
+    cd engines/docs-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/docs-rs/pkg
+    @echo "docs engine (gzip): $(gzip -9 -c web/src/engines/docs-rs/pkg/docs_rs_engine_bg.wasm | wc -c) bytes"
 
 # Install web dependencies
 setup:
@@ -35,6 +39,7 @@ preview: build
 test: build
     cd engines/image-rs && cargo test --release
     cd engines/data-rs && cargo test --release
+    cd engines/docs-rs && cargo test --release
     cd web && npm test
     cd web && npm run e2e
 
@@ -47,6 +52,7 @@ size: build
     check "initial JS" "$(cat index-*.js | gzip -9 | wc -c)" 51200
     check "image engine" "$(cat image_rs_engine_bg-*.wasm webp_enc_simd-*.wasm | gzip -9 | wc -c)" 2097152
     check "data engine" "$(gzip -9 -c data_rs_engine_bg-*.wasm | wc -c)" 524288
+    check "docs engine" "$(gzip -9 -c docs_rs_engine_bg-*.wasm | wc -c)" 524288
     check "ffmpeg core" "$(gzip -9 -c ffmpeg-core-*.wasm | wc -c)" 12582912
     check "HEIC and AVIF decoders" "$(cat libheif-*.wasm avif_dec-*.wasm | gzip -9 | wc -c)" 1048576
     check "AVIF encoder" "$(gzip -9 -c avif_enc-*.wasm | wc -c)" 1310720

@@ -50,7 +50,7 @@ const SETTINGS: Record<Category, GroupSettings> = {
 const PREFERRED: Record<Category, Fmt[]> = {
   image: ['webp', 'png', 'jpeg'],
   data: ['json', 'yaml', 'csv'],
-  document: ['html'],
+  document: ['html', 'md', 'docx'],
   audio: ['mp3', 'm4a', 'wav'],
   video: ['mp4', 'webm', 'gif'],
 };
