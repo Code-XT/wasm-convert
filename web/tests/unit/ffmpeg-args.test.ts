@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioBitrate, buildArgs, fitFilter, lastError, parseProbe, threadArgs } from '../../src/engines/ffmpeg/args';
+import { audioBitrate, buildArgs, fitFilter, gifPaletteArgs, lastError, parseProbe, threadArgs } from '../../src/engines/ffmpeg/args';
 
 const H264_AAC = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/job1/input.mp4':
   Duration: 00:01:02.50, start: 0.000000, bitrate: 1205 kb/s
@@ -64,16 +64,25 @@ describe('buildArgs', () => {
     expect(buildArgs('mp3', 'wav', {}, { audio: 'mp3' })).toEqual(['-vn', '-c:a', 'pcm_s16le']);
   });
 
-  it('makes GIFs with a palette, at the size asked for and no other', () => {
-    // The 480p default lives in the UI, where the Resolution menu shows it.
+  it('makes GIFs in two passes, at the size asked for and no other', () => {
+    // Pass 1 writes a palette; pass 2 reads it as input 1. One pass would
+    // hold every frame in memory until the palette is known.
+    const palette = gifPaletteArgs({});
+    const pv = palette[palette.indexOf('-vf') + 1];
+    expect(pv).toBe('fps=12,palettegen=stats_mode=diff');
+    expect(palette).toContain('-an');
+
     const args = buildArgs('mp4', 'gif', {}, probe);
     const graph = args[args.indexOf('-filter_complex') + 1];
-    expect(graph).toContain('fps=12');
-    expect(graph).not.toContain('scale');
-    expect(graph).toContain('palettegen');
-    expect(args).toContain('-an');
+    expect(graph).toBe('[0:v]fps=12[x];[x][1:v]paletteuse=dither=bayer');
+    expect(graph).not.toContain('palettegen');
+    expect(args).toEqual(expect.arrayContaining(['-an', '-loop', '0']));
+
+    // The 480p default lives in the UI, where the Resolution menu shows it.
+    const fit = "scale='min(100000,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease";
+    expect(gifPaletteArgs({ maxHeight: 1080 })).toContain(`fps=12,${fit},palettegen=stats_mode=diff`);
     const sized = buildArgs('mp4', 'gif', { maxHeight: 1080 }, probe);
-    expect(sized[sized.indexOf('-filter_complex') + 1]).toContain("min(100000,iw)':'min(1080,ih)'");
+    expect(sized[sized.indexOf('-filter_complex') + 1]).toBe(`[0:v]fps=12,${fit}[x];[x][1:v]paletteuse=dither=bayer`);
   });
 
   it('keeps animated GIF size when going to video', () => {
@@ -116,5 +125,11 @@ describe('threadArgs', () => {
     // x264 deadlocks in the threaded build from 6 threads up.
     expect(threadArgs(12).input).toEqual(['-threads', '4']);
     expect(threadArgs(64).output[1]).toBe('4');
+  });
+});
+
+describe('lastError', () => {
+  it('explains running out of memory', () => {
+    expect(lastError(['Stream mapping:', 'Aborted(OOM)'])).toMatch(/ran out of memory.*lower resolution/i);
   });
 });

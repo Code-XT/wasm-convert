@@ -8,7 +8,7 @@ import mtWorkerUrl from '@ffmpeg/core-mt/worker?url&no-inline';
 import { FORMATS } from '../../formats';
 import { Queue } from '../../queue';
 import type { Engine } from '../types';
-import { buildArgs, lastError, parseProbe, threadArgs } from './args';
+import { buildArgs, gifPaletteArgs, lastError, parseProbe, threadArgs } from './args';
 
 /**
  * Threads need SharedArrayBuffer, which browsers only allow on a
@@ -68,6 +68,7 @@ export async function load(): Promise<Engine> {
         // A neutral name: ffmpeg reads "a:b.mp4" as a protocol prefix.
         const input = `${dir}/input.${FORMATS[from].ext}`;
         const output = `/out${jobs}.${FORMATS[to].ext}`;
+        const palette = `/palette${jobs}.png`;
 
         let aborted = false;
         const onAbort = () => {
@@ -76,8 +77,10 @@ export async function load(): Promise<Engine> {
         };
         signal?.addEventListener('abort', onAbort, { once: true });
 
+        // Where the running pass sits in the job's overall progress.
+        let span = [0, 1];
         const progress = ({ progress }: { progress: number }) => {
-          if (progress >= 0 && progress <= 1) onProgress?.(progress);
+          if (progress >= 0 && progress <= 1) onProgress?.(span[0] + progress * (span[1] - span[0]));
         };
         try {
           // WORKERFS reads the file in place: no copy into wasm memory.
@@ -91,13 +94,22 @@ export async function load(): Promise<Engine> {
           if (FORMATS[to].category === 'audio' && !probe.audio) throw new Error('this video has no sound to extract');
 
           const t = threaded ? threadArgs(navigator.hardwareConcurrency || 4) : { input: [], output: [] };
-          const args = ['-hide_banner', '-y', ...t.input, '-i', input, ...buildArgs(from, to, opts, probe), ...t.output, output];
-          log = [];
+          const run = async (args: string[], start: number, end: number) => {
+            span = [start, end];
+            log = [];
+            const code = await ff.exec(['-hide_banner', '-y', ...t.input, '-i', input, ...args, ...t.output]);
+            if (aborted) throw new DOMException('Cancelled', 'AbortError');
+            if (code !== 0) throw new Error(lastError(log));
+          };
           ff.on('progress', progress);
-          const code = await ff.exec(args);
+          if (to === 'gif') {
+            // Two passes keep memory flat: the palette first, then the frames.
+            await run([...gifPaletteArgs(opts), palette], 0, 0.4);
+            await run(['-i', palette, ...buildArgs(from, to, opts, probe), output], 0.4, 1);
+          } else {
+            await run([...buildArgs(from, to, opts, probe), output], 0, 1);
+          }
           ff.off('progress', progress);
-          if (aborted) throw new DOMException('Cancelled', 'AbortError');
-          if (code !== 0) throw new Error(lastError(log));
 
           const data = await ff.readFile(output);
           if (typeof data === 'string') throw new Error('unexpected text output');
@@ -113,6 +125,7 @@ export async function load(): Promise<Engine> {
             await ff.unmount(dir).catch(() => {});
             await ff.deleteDir(dir).catch(() => {});
             await ff.deleteFile(output).catch(() => {});
+            await ff.deleteFile(palette).catch(() => {});
           }
         }
       });

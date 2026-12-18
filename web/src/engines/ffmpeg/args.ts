@@ -103,6 +103,17 @@ export function threadArgs(cores: number): { input: string[]; output: string[] }
   };
 }
 
+const gifFrames = (o: ConvertOpts) => ['fps=12', fitFilter(o)].filter(Boolean).join(',');
+
+/**
+ * GIF pass 1: the palette, written as a small image. Done in one pass with
+ * split, every frame waits in memory until the palette is known: gigabytes
+ * at 1080p and up, past what the browser gives ffmpeg.
+ */
+export function gifPaletteArgs(o: ConvertOpts): string[] {
+  return ['-an', '-vf', `${gifFrames(o)},palettegen=stats_mode=diff`];
+}
+
 export function buildArgs(from: Fmt, to: Fmt, o: ConvertOpts, probe: Probe): string[] {
   const fit = fitFilter(o);
   const hasAudio = !!probe.audio;
@@ -112,9 +123,8 @@ export function buildArgs(from: Fmt, to: Fmt, o: ConvertOpts, probe: Probe): str
   }
 
   if (to === 'gif') {
-    const size = fitFilter(o);
-    const chain = ['fps=12', size, 'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer'];
-    return ['-an', '-filter_complex', chain.filter(Boolean).join(','), '-loop', '0'];
+    // Pass 2: input 1 is the palette from gifPaletteArgs.
+    return ['-an', '-filter_complex', `[0:v]${gifFrames(o)}[x];[x][1:v]paletteuse=dither=bayer`, '-loop', '0'];
   }
 
   if (to === 'webp') {
@@ -167,6 +177,9 @@ export function buildArgs(from: Fmt, to: Fmt, o: ConvertOpts, probe: Probe): str
 /** The last meaningful error line from ffmpeg's log, for the user. */
 export function lastError(log: string[]): string {
   const lines = log.map((l) => l.trim()).filter(Boolean);
+  if (lines.some((l) => /Aborted\(OOM\)|out of memory|Cannot enlarge memory/i.test(l))) {
+    return 'ffmpeg ran out of memory: the result is too large to make in the browser. Try a lower resolution';
+  }
   const err = [...lines].reverse().find((l) =>
     /error|invalid|not supported|unsupported|could not|no such|failed|unknown/i.test(l) && !/^\s*(built with|configuration)/.test(l));
   return err ?? 'ffmpeg could not convert this file';
