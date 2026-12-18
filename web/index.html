@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Convert images, data, documents, audio and video in your browser. Files never leave your device, and it works offline." />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F8FA" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#13171D" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>Convert: offline file converter</title>
+  <script>
+    // Apply the saved theme before first paint, so the page never flashes.
+    try {
+      const t = localStorage.getItem('theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <h1 class="brand">Convert</h1>
+    <div class="top-right">
+      <p class="status" id="app-status" role="status">Checking offline support…</p>
+      <div class="theme" role="group" aria-label="Theme">
+        <button type="button" data-theme-choice="auto" aria-label="Match system theme" title="Match system">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" data-theme-choice="light" aria-label="Light theme" title="Light">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 1.8v2.2M10 16v2.2M1.8 10h2.2M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6"/></g></svg>
+        </button>
+        <button type="button" data-theme-choice="dark" aria-label="Dark theme" title="Dark">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.8 12.6A6.6 6.6 0 0 1 7.4 4.2a6.6 6.6 0 1 0 8.4 8.4z" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="table" id="drop" aria-labelledby="drop-title">
+      <input type="file" id="picker" multiple hidden />
+      <h2 id="drop-title" class="table-title">Drop files here to convert them</h2>
+      <p class="table-sub">
+        Converting happens on this device. Nothing is uploaded.
+        <button type="button" class="link" id="choose">Choose files</button>
+        or paste an image.
+      </p>
+      <dl class="table-formats" id="formats"></dl>
+    </section>
+
+    <section class="groups" id="groups" hidden aria-label="Conversion settings">
+      <div id="group-rows"></div>
+      <div class="actions">
+        <button type="button" class="primary" id="convert">Convert</button>
+      </div>
+    </section>
+
+    <section class="files" id="files-section" hidden aria-label="Files">
+      <ul class="files-list" id="files"></ul>
+      <div class="files-foot">
+        <button type="button" class="secondary" id="zip" disabled>Download all as zip</button>
+        <button type="button" class="link" id="clear">Clear list</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Files never leave this device.</p>
+    <ul class="engines" id="engines"></ul>
+  </footer>
+
+  <template id="row">
+    <li class="file">
+      <div class="thumb"><img alt="" /><span class="thumb-fmt"></span></div>
+      <div class="meta">
+        <p class="name"></p>
+        <p class="bytes"></p>
+      </div>
+      <div class="pair">
+        <span class="from"></span>
+        <span class="arrow" aria-hidden="true"></span>
+        <select class="to" aria-label="Convert this file to"></select>
+      </div>
+      <div class="state-box">
+        <p class="state" aria-live="polite"></p>
+        <div class="bar" hidden><span></span></div>
+      </div>
+      <div class="out"></div>
+      <button type="button" class="remove" aria-label="Remove file">×</button>
+    </li>
+  </template>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

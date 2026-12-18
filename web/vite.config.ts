@@ -1,0 +1,58 @@
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+import { ENGINE_CACHE } from './src/engines/cache.ts';
+
+// Engines (worker chunks + .wasm) are NOT precached: they download the first
+// time a conversion needs them, and the service worker keeps them from then on.
+
+export default defineConfig({
+  base: './',
+  worker: { format: 'es' },
+  // ffmpeg.wasm starts its own worker; pre-bundling breaks that.
+  optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
+  build: { target: 'es2022' },
+  plugins: [
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: false,
+      manifest: {
+        name: 'Convert: offline file converter',
+        short_name: 'Convert',
+        description: 'Convert images, data, documents, audio and video in your browser. Files never leave your device.',
+        theme_color: '#2F5BEA',
+        background_color: '#F5F8FA',
+        display: 'standalone',
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globIgnores: ['**/*.wasm', '**/*.worker-*.js', '**/ffmpeg-core-*.js'],
+        navigateFallback: 'index.html',
+        // Take control on the first visit, so the first engine download is cached.
+        clientsClaim: true,
+        skipWaiting: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              /\.wasm$/.test(url.pathname) ||
+              /\.worker-[\w-]+\.js$/.test(url.pathname) ||
+              /\/ffmpeg-core-[\w-]+\.js$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: ENGINE_CACHE,
+              // File names carry a content hash, so a new build fetches new
+              // files; old ones age out of the cache.
+              expiration: { maxEntries: 30 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
+      },
+    }),
+  ],
+});
