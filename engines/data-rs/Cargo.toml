@@ -1,0 +1,29 @@
+[package]
+name = "data-rs-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Data and text conversion engine (Rust -> WebAssembly) for wasm-convert"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# preserve_order everywhere: converting must not shuffle the user's keys.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["serialize", "deserialize"] }
+toml = { version = "1.2.3", features = ["preserve_order"] }
+csv = "1.4.0"
+quick-xml = "0.42.0"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]
