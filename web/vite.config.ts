@@ -93,8 +93,14 @@ export default defineConfig({
               cacheName: ENGINE_CACHE,
               // File names carry a content hash, so a new build fetches new
               // files; old ones age out of the cache.
-              expiration: { maxEntries: 30 },
+              // Room for every engine's files (about 30) plus a build's worth
+              // of old ones until they age out.
+              expiration: { maxEntries: 80 },
               cacheableResponse: { statuses: [200] },
+              // Servers often send Vary (Origin, Accept-Encoding). A module
+              // import sends Origin and fetch() doesn't, so without this a
+              // file saved by one is never found for the other.
+              matchOptions: { ignoreVary: true },
             },
           },
         ],
