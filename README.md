@@ -41,6 +41,10 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
   Word styles (Heading 1, Quote, …), so it restyles cleanly. Pictures in Word files become embedded
   images in HTML and Markdown, and embedded images go into Word; web images stay links (offline).
   Web pages lose their scripts, styles and forms.
+- **SVG text:** text needs fonts, which the browser can't lend to wasm. SVGs that contain text are
+  drawn by a second build of the image engine with text shaping and four Noto fonts (sans, sans bold,
+  serif, mono; ~2.2 MB), downloaded only when such a file is converted. "Text in SVGs: Leave it out"
+  skips that download and renders without the text. Unknown font families (Arial…) use Noto Sans.
 - **PDF:** pages render at 2 pixels per point (144 dpi) on white, or smaller to fit the size bounds.
   Several pages come as a zip. Images become a page the size of the image (at 96 dpi); JPEGs are embedded
   as they are, without re-compression. "Combine into one PDF" joins every image and PDF in the list, in order.
@@ -87,12 +91,11 @@ just size         # check size budgets
 
 Our code: MIT. ffmpeg.wasm's core is built with x264/x265 and is **GPL-2.0-or-later**: publishing the
 site means offering that part under the GPL (its source is public at github.com/ffmpegwasm/ffmpeg.wasm).
-libwebp and libavif (via jSquash) are BSD/Apache. PDFium (via @embedpdf/pdfium) is BSD-3-Clause / Apache-2.0. libheif and libde265 (via libheif-js) are
+libwebp and libavif (via jSquash) are BSD/Apache. Noto fonts: SIL Open Font License 1.1 (hinting removed; see the OFL.txt beside them). PDFium (via @embedpdf/pdfium) is BSD-3-Clause / Apache-2.0. libheif and libde265 (via libheif-js) are
 **LGPL-3.0**: they're shipped as separate, replaceable wasm files, as the LGPL asks.
 
 ## Known limits
 
 - ffmpeg.wasm runs single-threaded: video re-encoding is several times slower than native ffmpeg.
   Inputs over 1.5 GB are refused.
-- Text inside SVGs isn't drawn yet (no fonts are bundled).
 - Animated GIFs need the looping marker to be recognised as animated (nearly all have it).

@@ -16,9 +16,16 @@ const engines = [
   fake('img', [{ from: ['png', 'gif'], to: ['png', 'jpeg', 'webp', 'gif'] }]),
   fake('text', [{ from: ['json', 'yaml'], to: ['json', 'yaml'] }, { from: ['md'], to: ['html'] }]),
   fake('av', [{ from: ['gif'], to: ['mp4', 'webp', 'gif'], needs: 'animated' }]),
+  fake('fonts', [{ from: ['svg'], to: ['png'], needs: 'text' }]),
+  fake('svg', [{ from: ['svg'], to: ['png'] }]),
 ];
 
 describe('registry', () => {
+  it('sends SVGs with text to the font engine only when text should be drawn', () => {
+    expect(engineFor({ format: 'svg', text: true }, 'png', engines)?.id).toBe('fonts');
+    expect(engineFor({ format: 'svg' }, 'png', engines)?.id).toBe('svg');
+  });
+
   it('lists targets per conversion group, not as a cross product', () => {
     expect(targetsFor('json', engines)).toEqual(['json', 'yaml']);
     expect(targetsFor('md', engines)).toEqual(['html']);
@@ -40,7 +47,7 @@ describe('registry', () => {
   it('finds readers and readable formats', () => {
     expect(readersOf('yaml', engines).map((e) => e.id)).toEqual(['text']);
     expect(readersOf({ format: 'gif', animated: true }, engines).map((e) => e.id)).toEqual(['img', 'av']);
-    expect(allReadable(engines)).toEqual(['png', 'gif', 'json', 'yaml', 'md']);
+    expect(allReadable(engines)).toEqual(['png', 'gif', 'svg', 'json', 'yaml', 'md']);
   });
 
   it('knows when quality applies', () => {

@@ -5,11 +5,16 @@ default:
     @just --list
 
 # Build both Rust engines to wasm
-build-wasm: build-image build-data build-docs
+build-wasm: build-image build-image-text build-data build-docs
 
 build-image:
     cd engines/image-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/image-rs/pkg
     @echo "image engine (gzip): $(gzip -9 -c web/src/engines/image-rs/pkg/image_rs_engine_bg.wasm | wc -c) bytes"
+
+# The image engine again, with SVG text support (fonts come from the app)
+build-image-text:
+    cd engines/image-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/image-rs/pkg-text --out-name image_rs_text -- --features text
+    @echo "image engine with text (gzip): $(gzip -9 -c web/src/engines/image-rs/pkg-text/image_rs_text_bg.wasm | wc -c) bytes"
 
 build-data:
     cd engines/data-rs && wasm-pack build --release --target web --out-dir ../../web/src/engines/data-rs/pkg
@@ -38,6 +43,7 @@ preview: build
 # All tests: Rust engines, TS unit tests, browser end-to-end
 test: build
     cd engines/image-rs && cargo test --release
+    cd engines/image-rs && cargo test --release --features text
     cd engines/data-rs && cargo test --release
     cd engines/docs-rs && cargo test --release
     cd web && npm test
@@ -57,3 +63,4 @@ size: build
     check "HEIC and AVIF decoders" "$(cat libheif-*.wasm avif_dec-*.wasm | gzip -9 | wc -c)" 1048576
     check "AVIF encoder" "$(gzip -9 -c avif_enc-*.wasm | wc -c)" 1310720
     check "PDF engine" "$(cat pdfium-*.wasm pdfium.worker-*.js | gzip -9 | wc -c)" 2621440
+    check "SVG text engine" "$(cat image_rs_text_bg-*.wasm Noto*.ttf | gzip -9 | wc -c)" 2621440

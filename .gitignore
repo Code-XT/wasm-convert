@@ -2,5 +2,6 @@ target/
 node_modules/
 dist/
 web/src/engines/*/pkg/
+web/src/engines/*/pkg-text/
 test-results/
 playwright-report/

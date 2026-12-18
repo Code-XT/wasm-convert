@@ -22,6 +22,15 @@ export const ENGINES: readonly EngineSpec[] = [
     adapter: () => import('./image-rs/adapter'),
   },
   {
+    id: 'svg-text',
+    label: 'SVG text (fonts)',
+    approxBytes: 2_160_000,
+    conversions: [{ from: ['svg'], to: [...IMAGES_OUT, 'avif'], needs: 'text' }],
+    qualityFor: ['jpeg', 'webp', 'avif'],
+    preload: false,
+    adapter: () => import('./svg-text/adapter'),
+  },
+  {
     id: 'heif',
     label: 'HEIC and AVIF photos',
     approxBytes: 830_000,

@@ -36,7 +36,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['**/*.wasm', '**/*.worker-*.js', '**/ffmpeg-core-*.js'],
+        globIgnores: ['**/*.wasm', '**/*.ttf', '**/*.worker-*.js', '**/ffmpeg-core-*.js'],
         navigateFallback: 'index.html',
         // Take control on the first visit, so the first engine download is cached.
         clientsClaim: true,
@@ -44,7 +44,7 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
-              /\.wasm$/.test(url.pathname) ||
+              /\.(wasm|ttf)$/.test(url.pathname) ||
               /\.worker-[\w-]+\.js$/.test(url.pathname) ||
               /\/ffmpeg-core-[\w-]+\.js$/.test(url.pathname),
             handler: 'CacheFirst',

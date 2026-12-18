@@ -63,6 +63,8 @@ export interface EngineSpec {
   progress?: boolean;
   /** Formats it can merge into one file of `to`, e.g. images and PDFs into a PDF. */
   combines?: { from: readonly Fmt[]; to: Fmt };
+  /** False: don't fetch it when a file arrives, only when converting (big opt-in extras). */
+  preload?: boolean;
   /** Another engine whose files this one reuses (counted in its own size). */
   uses?: string;
   /** Imports the adapter module. Nothing heavy downloads until `load` runs. */

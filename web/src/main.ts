@@ -36,14 +36,16 @@ interface GroupSettings {
   maxWidth: number;
   maxHeight: number;
   pretty: boolean;
+  /** SVG text: draw it with the bundled fonts (a separate download), or leave it out. */
+  svgText: boolean;
 }
 
 const SETTINGS: Record<Category, GroupSettings> = {
-  image: { chosen: false, target: 'webp', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true },
-  data: { chosen: false, target: 'json', quality: 0, maxWidth: 0, maxHeight: 0, pretty: true },
-  document: { chosen: false, target: 'html', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true },
-  audio: { chosen: false, target: 'mp3', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true },
-  video: { chosen: false, target: 'mp4', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true },
+  image: { chosen: false, target: 'webp', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
+  data: { chosen: false, target: 'json', quality: 0, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
+  document: { chosen: false, target: 'html', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
+  audio: { chosen: false, target: 'mp3', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
+  video: { chosen: false, target: 'mp4', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
 };
 
 /** Default targets in order of preference, per kind of file. */
@@ -88,7 +90,11 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
-const source = (i: Item): Source => ({ format: i.det.format!, animated: i.det.animated });
+const source = (i: Item): Source => ({
+  format: i.det.format!,
+  animated: i.det.animated,
+  text: !!i.det.text && SETTINGS.image.svgText,
+});
 const categoryOf = (i: Item): Category => FORMATS[i.det.format!].category;
 const isBusy = (i: Item) => i.status === 'queued' || i.status === 'loading' || i.status === 'converting';
 
@@ -175,7 +181,8 @@ async function addFiles(files: File[]) {
 function preloadFor(item: Item) {
   if (!item.det.format || !item.target) return;
   const spec = engineFor(source(item), item.target);
-  if (spec) void preload(spec);
+  // Opt-in extras (fonts for SVG text) download when converting, not on drop.
+  if (spec && spec.preload !== false) void preload(spec);
 }
 
 function unsupportedMessage(_det: Detection): string {
@@ -375,7 +382,7 @@ function groupRow(cat: Category, members: Item[], noun: string): HTMLElement {
 
   // Documents: only PDFs rendered to JPEG or WebP; hidden otherwise.
   row.append(qualityField(cat, s));
-  if (cat === 'image') row.append(fitField(s));
+  if (cat === 'image') row.append(fitField(s), svgTextField(s));
   if (cat === 'video') row.append(resolutionField(s));
   if (cat === 'data') row.append(prettyField(s));
   return row;
@@ -440,6 +447,20 @@ function prettyField(s: GroupSettings): HTMLElement {
   return field;
 }
 
+function svgTextField(s: GroupSettings): HTMLElement {
+  const spec = ENGINES.find((e) => e.conversions.some((g) => g.needs === 'text'));
+  const select = el('select');
+  select.add(new Option(`Draw it (fonts: ${formatBytes(spec?.approxBytes ?? 0)} download)`, 'draw'));
+  select.add(new Option('Leave it out', 'skip'));
+  select.value = s.svgText ? 'draw' : 'skip';
+  select.addEventListener('change', () => {
+    s.svgText = select.value === 'draw';
+    for (const item of itemsIn('image')) if (item.det.text) render(item);
+    updateControls();
+  });
+  return el('label', { className: 'field svg-text' }, el('span', { textContent: 'Text in SVGs' }), select);
+}
+
 function opts(item: Item): ConvertOpts {
   const cat = categoryOf(item);
   const s = SETTINGS[cat];
@@ -450,6 +471,7 @@ function opts(item: Item): ConvertOpts {
     if (s.maxHeight) o.maxHeight = s.maxHeight;
   }
   if (cat === 'data') o.pretty = s.pretty;
+  if (item.det.text) o.svgText = s.svgText;
   return o;
 }
 
@@ -469,6 +491,9 @@ function updateControls() {
     field.hidden = !members.some((i) => i.target && usesQuality(source(i), i.target));
     const webp = members.some((i) => i.target === 'webp' && i.det.format !== 'gif');
     field.querySelector('.hint')!.textContent = webp && SETTINGS[cat].quality === 100 ? '(lossless)' : '';
+  }
+  for (const field of groupRows.querySelectorAll<HTMLElement>('.field.svg-text')) {
+    field.hidden = !itemsIn('image').some((i) => i.det.text);
   }
   for (const field of groupRows.querySelectorAll<HTMLElement>('.field.pretty')) {
     field.hidden = !itemsIn('data').some((i) => i.target === 'json' || i.target === 'xml');

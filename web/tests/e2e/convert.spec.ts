@@ -96,6 +96,31 @@ test('HEIC and AVIF photos: read, and AVIF written, each engine only when needed
   }
 });
 
+test('text in SVGs: fonts download only to draw it, and can be left out', async ({ page }) => {
+  const fetched: string[] = [];
+  page.on('request', (r) => { if (/\.(wasm|ttf)$/.test(r.url())) fetched.push(r.url().split('/').pop()!); });
+  await page.goto('/');
+  await addFiles(page, 'text.svg');
+  const field = group(page, 'image').getByRole('combobox', { name: 'Text in SVGs' });
+  await expect(field).toHaveValue('draw');
+  await row(page, 'text.svg').locator('select.to').selectOption('png');
+  await page.waitForTimeout(300);
+  expect(fetched.some((f) => f.endsWith('.ttf') || f.startsWith('image_rs_text')), 'nothing before Convert').toBe(false);
+
+  await convertAll(page);
+  await expect(row(page, 'text.svg')).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
+  expect(fetched.filter((f) => f.endsWith('.ttf'))).toHaveLength(4);
+  const drawn = (await download(page, row(page, 'text.svg'))).bytes;
+
+  await field.selectOption('skip');
+  await expect(row(page, 'text.svg')).toHaveAttribute('data-status', 'ready');
+  await convertAll(page);
+  await expect(row(page, 'text.svg')).toHaveAttribute('data-status', 'done');
+  const blank = (await download(page, row(page, 'text.svg'))).bytes;
+  // A white box compresses to almost nothing; lettering doesn't.
+  expect(drawn.length).toBeGreaterThan(blank.length * 2);
+});
+
 test('converts SVG with a size bound, and zips several results', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'sample.svg', 'sample.png');

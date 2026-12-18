@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as data from '../../src/engines/data-rs/pkg/data_rs_engine.js';
 import * as docs from '../../src/engines/docs-rs/pkg/docs_rs_engine.js';
 import * as image from '../../src/engines/image-rs/pkg/image_rs_engine.js';
+import * as imageText from '../../src/engines/image-rs/pkg-text/image_rs_text.js';
 import { ENGINES } from '../../src/engines/manifest';
 import { sniff } from '../../src/detect';
 import { mergePdfs, renderPages, splitPages } from '../../src/workers/pdfium';
@@ -133,5 +134,24 @@ describe('PDFium', () => {
   it('explains files it cannot open', async () => {
     const mod = await pdfiumWasm();
     await expect(splitPages(mod, new TextEncoder().encode('%PDF-1.4 nonsense'))).rejects.toThrow(/damaged/);
+  });
+});
+
+describe('image-rs text build', () => {
+  const TEXT = new TextEncoder().encode(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="30"><text x="2" y="24" font-size="24" font-family="Helvetica">Hi</text></svg>',
+  );
+  const ink = (rgba: Uint8Array) => rgba.filter((_, i) => i % 4 === 3 && rgba[i] > 128).length;
+
+  it('draws text once the fonts are added; the plain build leaves it out', () => {
+    imageText.initSync({ module: wasm('../../src/engines/image-rs/pkg-text/image_rs_text_bg.wasm') });
+    expect(imageText.encodableFormats()).toBe(image.encodableFormats());
+    const plain = image.decodeRgba(TEXT, 'svg', 0, 0);
+    expect(ink(plain.takeData())).toBe(0);
+    for (const f of ['NotoSans-Regular', 'NotoSans-Bold', 'NotoSerif-Regular', 'NotoSansMono-Regular']) {
+      imageText.addFont(wasm(`../../src/engines/svg-text/fonts/${f}.ttf`));
+    }
+    const drawn = imageText.decodeRgba(TEXT, 'svg', 0, 0);
+    expect(ink(drawn.takeData())).toBeGreaterThan(50);
   });
 });

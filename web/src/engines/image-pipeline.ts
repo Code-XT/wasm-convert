@@ -8,6 +8,12 @@ import avifDecUrl from '@jsquash/avif/codec/dec/avif_dec.wasm?url';
 import avifEncUrl from '@jsquash/avif/codec/enc/avif_enc.wasm?url';
 import pdfiumUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import workerUrl from '../workers/image.worker.ts?worker&url';
+import textWorkerUrl from '../workers/svg-text.worker.ts?worker&url';
+import imageTextUrl from './image-rs/pkg-text/image_rs_text_bg.wasm?url';
+import sansUrl from './svg-text/fonts/NotoSans-Regular.ttf?url';
+import sansBoldUrl from './svg-text/fonts/NotoSans-Bold.ttf?url';
+import serifUrl from './svg-text/fonts/NotoSerif-Regular.ttf?url';
+import monoUrl from './svg-text/fonts/NotoSansMono-Regular.ttf?url';
 
 import { defaultConcurrency } from '../queue';
 import { compileWasm, hasSimd, WorkerPool } from './pool';
@@ -23,14 +29,22 @@ const CODECS = {
 };
 export type Codec = keyof typeof CODECS;
 
-export function imagePipeline(upfront: Codec[], onDemand: Codec[], workers = defaultConcurrency()): EngineAdapter {
+const FONTS = { 'font:sans': sansUrl, 'font:sans-bold': sansBoldUrl, 'font:serif': serifUrl, 'font:mono': monoUrl };
+
+/**
+ * `text`: run the Rust build that draws SVG text, and load the fonts.
+ */
+export function imagePipeline(upfront: Codec[], onDemand: Codec[], workers = defaultConcurrency(), text = false): EngineAdapter {
+  const url = (c: Codec) => (text && c === 'image' ? imageTextUrl : CODECS[c]);
+  const worker = text ? textWorkerUrl : workerUrl;
+  const fonts: Record<string, string> = text ? FONTS : {};
   return {
-    assetUrls: () => [workerUrl, ...upfront.map((c) => CODECS[c])],
+    assetUrls: () => [worker, ...upfront.map(url), ...Object.values(fonts)],
     async load(): Promise<Engine> {
-      const compiled = await Promise.all(upfront.map((c) => compileWasm(CODECS[c])));
+      const compiled = await Promise.all(upfront.map((c) => compileWasm(url(c))));
       const modules = Object.fromEntries(upfront.map((c, i) => [c, compiled[i]]));
-      const urls = Object.fromEntries(onDemand.map((c) => [c, CODECS[c]]));
-      const pool = new WorkerPool(workerUrl, modules, workers, urls);
+      const urls = { ...Object.fromEntries(onDemand.map((c) => [c, CODECS[c]])), ...fonts };
+      const pool = new WorkerPool(worker, modules, workers, urls);
       await pool.warm();
       return {
         async convert({ file, from, to, opts }) {
