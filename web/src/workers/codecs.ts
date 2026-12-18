@@ -1,9 +1,6 @@
 // Third-party image codecs (Emscripten builds), started from wasm modules the
-// main thread already compiled, so each worker skips the download.
-import heifFactory from 'libheif-js/libheif-wasm/libheif.js';
-import avifDecFactory from '@jsquash/avif/codec/dec/avif_dec.js';
-import avifEncFactory from '@jsquash/avif/codec/enc/avif_enc.js';
-import { defaultOptions as avifDefaults } from '@jsquash/avif/meta.js';
+// main thread already compiled, so each worker skips the download. Their JS
+// glue is imported on first use: a PNG job never fetches the HEIC decoder.
 import encodeWebp, { init as initWebp } from '@jsquash/webp/encode';
 
 export interface Pixels {
@@ -51,7 +48,7 @@ interface Libheif {
 let heif: Promise<Libheif> | null = null;
 
 export async function decodeHeic(module: WebAssembly.Module, bytes: Uint8Array): Promise<Pixels> {
-  heif ??= start<Libheif>(heifFactory as unknown as Factory, module);
+  heif ??= import('libheif-js/libheif-wasm/libheif.js').then((m) => start<Libheif>(m.default as unknown as Factory, module));
   const lib = await heif;
   const decoder = new lib.HeifDecoder();
   try {
@@ -73,13 +70,13 @@ export async function decodeHeic(module: WebAssembly.Module, bytes: Uint8Array):
 /* ---------- AVIF (libavif + dav1d / aom) ---------- */
 
 interface AvifDec { decode(b: ArrayBuffer, bitDepth: number): ImageData | null }
-interface AvifEnc { encode(d: Uint8Array, w: number, h: number, o: typeof avifDefaults): Uint8Array | null }
+interface AvifEnc { encode(d: Uint8Array, w: number, h: number, o: Record<string, unknown>): Uint8Array | null }
 
 let avifDec: Promise<AvifDec> | null = null;
 let avifEnc: Promise<AvifEnc> | null = null;
 
 export async function decodeAvif(module: WebAssembly.Module, bytes: Uint8Array): Promise<Pixels> {
-  avifDec ??= start<AvifDec>(avifDecFactory as unknown as Factory, module);
+  avifDec ??= import('@jsquash/avif/codec/dec/avif_dec.js').then((m) => start<AvifDec>(m.default as unknown as Factory, module));
   const copy = bytes.slice().buffer;
   const img = (await avifDec).decode(copy, 8);
   if (!img) throw new Error('could not decode this AVIF image');
@@ -88,10 +85,11 @@ export async function decodeAvif(module: WebAssembly.Module, bytes: Uint8Array):
 
 /** Quality 1-100; 100 is lossless. Speed 8 of 10: a fair trade in wasm. */
 export async function encodeAvif(module: WebAssembly.Module, px: Pixels, quality: number): Promise<Uint8Array> {
-  avifEnc ??= start<AvifEnc>(avifEncFactory as unknown as Factory, module);
+  avifEnc ??= import('@jsquash/avif/codec/enc/avif_enc.js').then((m) => start<AvifEnc>(m.default as unknown as Factory, module));
+  const { defaultOptions } = await import('@jsquash/avif/meta.js');
   const lossless = quality >= 100;
   const opts = {
-    ...avifDefaults,
+    ...defaultOptions,
     quality: lossless ? 100 : quality,
     qualityAlpha: -1,
     speed: 8,

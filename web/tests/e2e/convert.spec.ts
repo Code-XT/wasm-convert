@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url).pathname;
 
@@ -162,6 +163,49 @@ test('documents: Markdown to Word and back, web page to Markdown', async ({ page
   expect(md).toBe('# Release notes\n\n| Version | Date |\n| --- | --- |\n| 1.0 | today |\n\n- [x] Offline\n');
   const fromPage = (await download(page, row(page, 'page.html'))).bytes.toString();
   expect(fromPage).toBe('# Hello\n\nA **bold** [move](https://x.test).\n');
+});
+
+test('PDF: pages to pictures, split into pages, and combine with images', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await addFiles(page, 'two-pages.pdf');
+  const pdfRow = row(page, 'two-pages.pdf');
+  await expect(pdfRow.locator('select.to')).toHaveValue('png');
+  await expect(pdfRow.locator('select.to option[value="pdf"]')).toHaveText('PDF pages');
+  await convertAll(page);
+  await expect(pdfRow).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
+  await expect(pdfRow).toContainText('2 pages, zipped');
+  const pngs = await download(page, pdfRow);
+  expect(pngs.name).toBe('two-pages-pages.zip');
+  const files = unzipSync(new Uint8Array(pngs.bytes));
+  expect(Object.keys(files)).toEqual(['page-1.png', 'page-2.png']);
+  expect(Buffer.from(files['page-1.png']).readUInt32BE(16)).toBe(180); // 90 pt at 2 px/pt
+
+  await pdfRow.locator('select.to').selectOption('pdf');
+  await convertAll(page);
+  await expect(pdfRow).toHaveAttribute('data-status', 'done');
+  const split = unzipSync(new Uint8Array((await download(page, pdfRow)).bytes));
+  expect(Object.keys(split)).toEqual(['page-1.pdf', 'page-2.pdf']);
+  expect(Buffer.from(split['page-1.pdf'].subarray(0, 5)).toString()).toBe('%PDF-');
+
+  // Images become PDF pages too, singly or combined with the PDF, in list order.
+  await addFiles(page, 'sample.png', 'photo.heic');
+  await expect(page.getByRole('button', { name: 'Combine 3 files into one PDF' })).toBeVisible();
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Combine 3 files into one PDF' }).click(),
+  ]);
+  expect(dl.suggestedFilename()).toBe('combined.pdf');
+  const combined = readFileSync((await dl.path())!);
+  expect(combined.subarray(0, 5).toString()).toBe('%PDF-');
+  const pageCount = (combined.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  expect(pageCount).toBe(4);
+
+  await row(page, 'sample.png').locator('select.to').selectOption('pdf');
+  await convertAll(page);
+  await expect(row(page, 'sample.png')).toHaveAttribute('data-status', 'done');
+  const single = (await download(page, row(page, 'sample.png'))).bytes;
+  expect(single.subarray(0, 8).toString()).toBe('%PDF-1.4');
 });
 
 test('video: copy into MKV, extract MP3, re-encode to WebM with progress', async ({ page }) => {

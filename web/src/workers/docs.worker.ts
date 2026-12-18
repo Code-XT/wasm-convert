@@ -15,6 +15,7 @@ scope.onmessage = (e: MessageEvent<WorkerRequest>) => {
       return;
     }
     if (!ready) throw new Error('converter not initialised');
+    if (m.type !== 'convert') throw new Error(`unsupported request: ${m.type}`);
     const output = convert(new Uint8Array(m.input), m.from, m.to);
     scope.postMessage({ id: m.id, ok: true, output } satisfies WorkerResponse, [output.buffer]);
   } catch (err) {

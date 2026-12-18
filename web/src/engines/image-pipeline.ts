@@ -6,6 +6,7 @@ import webpPlainUrl from '@jsquash/webp/codec/enc/webp_enc.wasm?url';
 import heifUrl from 'libheif-js/libheif-wasm/libheif.wasm?url';
 import avifDecUrl from '@jsquash/avif/codec/dec/avif_dec.wasm?url';
 import avifEncUrl from '@jsquash/avif/codec/enc/avif_enc.wasm?url';
+import pdfiumUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import workerUrl from '../workers/image.worker.ts?worker&url';
 
 import { defaultConcurrency } from '../queue';
@@ -18,6 +19,7 @@ const CODECS = {
   heif: heifUrl,
   avifDec: avifDecUrl,
   avifEnc: avifEncUrl,
+  pdfium: pdfiumUrl,
 };
 export type Codec = keyof typeof CODECS;
 
@@ -33,6 +35,10 @@ export function imagePipeline(upfront: Codec[], onDemand: Codec[], workers = def
       return {
         async convert({ file, from, to, opts }) {
           return pool.convert(await file.arrayBuffer(), from, to, opts);
+        },
+        async combine(files) {
+          const inputs = await Promise.all(files.map((f) => f.file.arrayBuffer()));
+          return pool.combine(inputs, files.map((f) => f.from));
         },
       };
     },

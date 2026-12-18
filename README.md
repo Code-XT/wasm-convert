@@ -11,6 +11,8 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 | AVIF output | any image or photo | AVIF | libavif (aom) + `image-rs` |
 | Data | JSON, YAML, TOML, CSV, TSV, XML | any of those | `data-rs` (Rust) |
 | Documents | Markdown, HTML, Word (.docx) | any other of those | `docs-rs` (Rust) |
+| PDF | PDF | each page as PNG, JPEG, WebP, AVIF… (zipped); one PDF per page (split) | PDFium + `image-rs` |
+| Into PDF | any image or photo | PDF (one page); or several images and PDFs combined into one | `image-rs`, PDFium |
 | Audio | MP3, M4A, OGG, Opus, FLAC, WAV | any of those | ffmpeg.wasm |
 | Video | MP4, WebM, MKV, MOV, AVI | any of those, plus GIF, animated WebP, and audio only | ffmpeg.wasm |
 | Animated GIF | GIF | MP4, WebM, animated WebP, GIF | ffmpeg.wasm |
@@ -20,7 +22,7 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
 1. The first page load is only the app shell: about 14 KB of JS (gzipped), no converter.
 2. Dropping a file starts downloading the engine that reads it, while you pick the output:
    images ~940 KB, data ~300 KB, documents ~290 KB, audio and video ~10 MB (all gzipped).
-   Rarer codecs are separate: HEIC/AVIF input +830 KB, AVIF output +1.1 MB, each only when a file needs it.
+   Rarer codecs are separate: HEIC/AVIF input +830 KB, AVIF output +1.1 MB, PDF +2.2 MB, each only when a file needs it.
    The engine fetched is the one for the output currently chosen.
 3. The service worker stores each engine once used; after that it loads instantly, online or offline.
    The footer shows each engine's state and can save any of them for offline use ahead of time.
@@ -39,6 +41,10 @@ inside Web Workers. Light and dark themes (follows the system, or pick one).
   Word styles (Heading 1, Quote, …), so it restyles cleanly. Pictures in Word files become embedded
   images in HTML and Markdown, and embedded images go into Word; web images stay links (offline).
   Web pages lose their scripts, styles and forms.
+- **PDF:** pages render at 2 pixels per point (144 dpi) on white, or smaller to fit the size bounds.
+  Several pages come as a zip. Images become a page the size of the image (at 96 dpi); JPEGs are embedded
+  as they are, without re-compression. "Combine into one PDF" joins every image and PDF in the list, in order.
+  Password-protected PDFs aren't supported.
 - **WebP:** quality below 100 uses libwebp (lossy); 100 is lossless.
 - **HEIC/AVIF:** the primary image is converted (not bursts or depth maps), at 8 bits per channel.
   AVIF output uses quality 1-99 lossy, 100 lossless; encoding is slower than other formats.
@@ -81,7 +87,7 @@ just size         # check size budgets
 
 Our code: MIT. ffmpeg.wasm's core is built with x264/x265 and is **GPL-2.0-or-later**: publishing the
 site means offering that part under the GPL (its source is public at github.com/ffmpegwasm/ffmpeg.wasm).
-libwebp and libavif (via jSquash) are BSD/Apache. libheif and libde265 (via libheif-js) are
+libwebp and libavif (via jSquash) are BSD/Apache. PDFium (via @embedpdf/pdfium) is BSD-3-Clause / Apache-2.0. libheif and libde265 (via libheif-js) are
 **LGPL-3.0**: they're shipped as separate, replaceable wasm files, as the LGPL asks.
 
 ## Known limits

@@ -77,6 +77,11 @@ describe('detect', () => {
     expect(detect(s('<html lang="en">'), 'page')).toMatchObject({ format: 'html', by: 'content' });
   });
 
+  it('finds PDFs, even after leading junk', () => {
+    expect(sniff(s('%PDF-1.7\n'))).toBe('pdf');
+    expect(sniff(s('\n\n  %PDF-1.4'))).toBe('pdf');
+  });
+
   it('tells Word files from other zips', () => {
     const zip = (first: string) => cat(b(0x50, 0x4b, 0x03, 0x04), new Uint8Array(26), s(first));
     expect(sniff(zip('[Content_Types].xml....word/document.xml'))).toBe('docx');

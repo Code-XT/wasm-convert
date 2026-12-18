@@ -24,8 +24,13 @@ export interface ConvertJob {
 }
 
 /** A loaded engine, ready to convert. */
+/** One file, or a zip of `parts` files (each page of a PDF, say). */
+export type ConvertOutput = Uint8Array | { data: Uint8Array; parts: number };
+
 export interface Engine {
-  convert(job: ConvertJob): Promise<Uint8Array>;
+  convert(job: ConvertJob): Promise<ConvertOutput>;
+  /** Several files into one (only engines that list `combines`). */
+  combine?(files: { file: File; from: Fmt }[]): Promise<Uint8Array>;
 }
 
 /** A set of inputs that can each become any of a set of outputs. */
@@ -56,6 +61,8 @@ export interface EngineSpec {
   cancellable?: boolean;
   /** Reports progress while converting. */
   progress?: boolean;
+  /** Formats it can merge into one file of `to`, e.g. images and PDFs into a PDF. */
+  combines?: { from: readonly Fmt[]; to: Fmt };
   /** Another engine whose files this one reuses (counted in its own size). */
   uses?: string;
   /** Imports the adapter module. Nothing heavy downloads until `load` runs. */

@@ -23,7 +23,7 @@ interface Item {
   message: string;
   progress: number | null;
   abort?: AbortController;
-  output?: { blob: Blob; url: string; name: string; key: string };
+  output?: { blob: Blob; url: string; name: string; key: string; parts: number };
   previewUrl?: string;
   el: HTMLLIElement;
 }
@@ -41,7 +41,7 @@ interface GroupSettings {
 const SETTINGS: Record<Category, GroupSettings> = {
   image: { chosen: false, target: 'webp', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true },
   data: { chosen: false, target: 'json', quality: 0, maxWidth: 0, maxHeight: 0, pretty: true },
-  document: { chosen: false, target: 'html', quality: 0, maxWidth: 0, maxHeight: 0, pretty: true },
+  document: { chosen: false, target: 'html', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true },
   audio: { chosen: false, target: 'mp3', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true },
   video: { chosen: false, target: 'mp4', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true },
 };
@@ -50,7 +50,8 @@ const SETTINGS: Record<Category, GroupSettings> = {
 const PREFERRED: Record<Category, Fmt[]> = {
   image: ['webp', 'png', 'jpeg'],
   data: ['json', 'yaml', 'csv'],
-  document: ['html', 'md', 'docx'],
+  // PDFs: pictures of the pages.
+  document: ['html', 'md', 'docx', 'png'],
   audio: ['mp3', 'm4a', 'wav'],
   video: ['mp4', 'webm', 'gif'],
 };
@@ -68,6 +69,7 @@ const convertBtn = $<HTMLButtonElement>('convert');
 const filesSection = $('files-section');
 const list = $<HTMLUListElement>('files');
 const zipBtn = $<HTMLButtonElement>('zip');
+const combineBtn = $<HTMLButtonElement>('combine');
 const appStatus = $('app-status');
 const enginesList = $<HTMLUListElement>('engines');
 const rowTpl = $<HTMLTemplateElement>('row');
@@ -180,6 +182,11 @@ function unsupportedMessage(_det: Detection): string {
   return 'This file type isn’t supported.';
 }
 
+/** A target's name in menus; PDF to PDF means splitting it. */
+function targetLabel(to: Fmt, from?: Fmt | null): string {
+  return to === 'pdf' && from === 'pdf' ? 'PDF pages' : FORMATS[to].label;
+}
+
 function pickTarget(item: Item): Fmt | null {
   const from = item.det.format;
   if (!from) return null;
@@ -196,7 +203,7 @@ function bindRow(item: Item) {
   const row = item.el;
   const sel = row.querySelector<HTMLSelectElement>('.to')!;
   if (item.det.format) {
-    for (const f of targetsFor(source(item))) sel.add(new Option(FORMATS[f].label, f));
+    for (const f of targetsFor(source(item))) sel.add(new Option(targetLabel(f, item.det.format), f));
   }
   sel.addEventListener('change', () => {
     item.target = sel.value as Fmt;
@@ -280,6 +287,7 @@ function stateText(item: Item): string {
     case 'done': {
       // Sizes only mean something for media; Markdown -> HTML "1700% larger" is noise.
       const cat = categoryOf(item);
+      if (item.output!.parts > 1) return `${item.output!.parts} pages, zipped`;
       return cat === 'data' || cat === 'document' ? 'Done' : sizeChange(item.file.size, item.output!.blob.size);
     }
     case 'error':
@@ -345,7 +353,8 @@ function groupRow(cat: Category, members: Item[], noun: string): HTMLElement {
 
   const select = el('select');
   select.setAttribute('aria-label', `Convert ${noun} to`);
-  for (const f of options) select.add(new Option(FORMATS[f].label, f));
+  const allPdf = members.every((m) => m.det.format === 'pdf');
+  for (const f of options) select.add(new Option(targetLabel(f, allPdf ? 'pdf' : null), f));
   select.value = s.target;
   select.addEventListener('change', () => {
     s.target = select.value as Fmt;
@@ -364,7 +373,8 @@ function groupRow(cat: Category, members: Item[], noun: string): HTMLElement {
     select,
   ));
 
-  if (cat === 'image' || cat === 'audio' || cat === 'video') row.append(qualityField(cat, s));
+  // Documents: only PDFs rendered to JPEG or WebP; hidden otherwise.
+  row.append(qualityField(cat, s));
   if (cat === 'image') row.append(fitField(s));
   if (cat === 'video') row.append(resolutionField(s));
   if (cat === 'data') row.append(prettyField(s));
@@ -475,6 +485,11 @@ function updateControls() {
   convertBtn.textContent =
     n === 0 ? (busy ? 'Converting…' : 'All converted') : n === 1 ? 'Convert 1 file' : `Convert ${n} files`;
   zipBtn.disabled = items.filter((i) => i.status === 'done').length < 2;
+  if (!combining) {
+    const n = combinable().length;
+    combineBtn.hidden = n < 2;
+    combineBtn.textContent = `Combine ${n} files into one PDF`;
+  }
 }
 
 function layout() {
@@ -514,7 +529,7 @@ async function convertItem(item: Item) {
     item.status = 'converting';
     if (spec.progress) item.progress = 0;
     render(item);
-    const bytes = await engine.convert({
+    const result = await engine.convert({
       file: item.file,
       from,
       to,
@@ -526,8 +541,12 @@ async function convertItem(item: Item) {
       },
     });
     if (item.output) URL.revokeObjectURL(item.output.url);
-    const blob = new Blob([bytes as BlobPart], { type: FORMATS[to].mime });
-    item.output = { blob, url: URL.createObjectURL(blob), name: outputName(item.file.name, to), key };
+    // Several files (the pages of a PDF) come as one zip.
+    const zipped = !(result instanceof Uint8Array);
+    const bytes = zipped ? result.data : result;
+    const blob = new Blob([bytes as BlobPart], { type: zipped ? 'application/zip' : FORMATS[to].mime });
+    const name = zipped ? outputName(item.file.name, to).replace(/\.[^.]+$/, '-pages.zip') : outputName(item.file.name, to);
+    item.output = { blob, url: URL.createObjectURL(blob), name, key, parts: zipped ? result.parts : 1 };
     item.status = 'done';
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -555,6 +574,41 @@ function friendlyError(err: unknown): string {
 }
 
 const capitalise = (msg: string) => msg.charAt(0).toUpperCase() + msg.slice(1).replace(/\.?$/, '.');
+
+/* ---------- Combining into one PDF ---------- */
+
+const combiner = ENGINES.find((e) => e.combines);
+let combining = false;
+
+/** Files that can go into one PDF, in list order. */
+function combinable(): Item[] {
+  const ok = combiner?.combines?.from ?? [];
+  return items.filter((i) => i.det.format && ok.includes(i.det.format));
+}
+
+combineBtn.addEventListener('click', async () => {
+  const files = combinable();
+  if (!combiner || files.length < 2) return;
+  combining = true;
+  combineBtn.disabled = true;
+  combineBtn.textContent = 'Combining…';
+  try {
+    const engine = await getEngine(combiner);
+    const bytes = await engine.combine!(files.map((i) => ({ file: i.file, from: i.det.format! })));
+    const a = el('a', { href: URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' })), download: 'combined.pdf' });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    combineBtn.textContent = 'Combined: downloading';
+    await new Promise((r) => setTimeout(r, 1500));
+  } catch (err) {
+    combineBtn.textContent = `Couldn’t combine: ${friendlyError(err)}`;
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+  combining = false;
+  combineBtn.disabled = false;
+  updateControls();
+  void refreshEngines();
+});
 
 zipBtn.addEventListener('click', async () => {
   const done = items.filter((i) => i.status === 'done' && i.output);

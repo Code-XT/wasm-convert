@@ -8,7 +8,12 @@ import { ENGINE_CACHE } from './src/engines/cache.ts';
 
 export default defineConfig({
   base: './',
-  worker: { format: 'es' },
+  worker: {
+    format: 'es',
+    // Code split inside a worker (codec glue loaded on demand) is engine code
+    // too: name it like a worker file so it's runtime-cached, not precached.
+    rolldownOptions: { output: { chunkFileNames: 'assets/[name].worker-[hash].js' } },
+  },
   // ffmpeg.wasm starts its own worker; pre-bundling breaks that.
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
   build: { target: 'es2022' },

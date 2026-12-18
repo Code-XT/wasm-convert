@@ -1,16 +1,19 @@
 import { Queue } from '../queue';
-import type { ConvertOpts } from './types';
+import type { ConvertOpts, ConvertOutput } from './types';
 
 /** Messages every engine worker understands. */
 export type WorkerRequest =
   | { id: number; type: 'init'; modules: Record<string, WebAssembly.Module>; urls?: Record<string, string> }
-  | { id: number; type: 'convert'; input: ArrayBuffer; from: string; to: string; opts: ConvertOpts };
+  | { id: number; type: 'convert'; input: ArrayBuffer; from: string; to: string; opts: ConvertOpts }
+  | { id: number; type: 'combine'; inputs: ArrayBuffer[]; froms: string[] };
 
 export type WorkerResponse =
-  | { id: number; ok: true; output?: Uint8Array }
+  /** `parts` > 1: the output is a zip of that many files (pages). */
+  | { id: number; ok: true; output?: Uint8Array; parts?: number }
   | { id: number; ok: false; error: string; fatal: boolean };
 
-type Pending = { resolve: (r: Uint8Array | undefined) => void; reject: (e: Error) => void };
+type Done = Extract<WorkerResponse, { ok: true }>;
+type Pending = { resolve: (r: Done) => void; reject: (e: Error) => void };
 
 let nextId = 1;
 
@@ -28,7 +31,7 @@ class Slot {
       const p = this.pending.get(m.id);
       if (!p) return;
       this.pending.delete(m.id);
-      if (m.ok) p.resolve(m.output);
+      if (m.ok) p.resolve(m);
       else {
         if (m.fatal) this.kill();
         p.reject(new Error(m.error));
@@ -41,7 +44,7 @@ class Slot {
     this.ready = this.call({ id: 0, type: 'init', modules, urls });
   }
 
-  call(msg: WorkerRequest, transfer: Transferable[] = []): Promise<Uint8Array | undefined> {
+  call(msg: WorkerRequest, transfer: Transferable[] = []): Promise<Done> {
     if (this.dead) return Promise.reject(new Error('the converter stopped unexpectedly'));
     const id = nextId++;
     return new Promise((resolve, reject) => {
@@ -91,14 +94,24 @@ export class WorkerPool {
     }
   }
 
-  convert(input: ArrayBuffer, from: string, to: string, opts: ConvertOpts): Promise<Uint8Array> {
+  convert(input: ArrayBuffer, from: string, to: string, opts: ConvertOpts): Promise<ConvertOutput> {
+    return this.run({ id: 0, type: 'convert', input, from, to, opts }, [input]);
+  }
+
+  /** Several inputs into one output (merging into a PDF). */
+  async combine(inputs: ArrayBuffer[], froms: string[]): Promise<Uint8Array> {
+    const out = await this.run({ id: 0, type: 'combine', inputs, froms }, inputs);
+    return out instanceof Uint8Array ? out : out.data;
+  }
+
+  private run(msg: WorkerRequest, transfer: Transferable[]): Promise<ConvertOutput> {
     return this.queue.add(async () => {
       const slot = this.take();
       try {
         await slot.ready;
-        const out = await slot.call({ id: 0, type: 'convert', input, from, to, opts }, [input]);
-        if (!out) throw new Error('the converter returned nothing');
-        return out;
+        const { output, parts } = await slot.call(msg, transfer);
+        if (!output) throw new Error('the converter returned nothing');
+        return parts && parts > 1 ? { data: output, parts } : output;
       } finally {
         this.give(slot);
       }

@@ -56,3 +56,4 @@ size: build
     check "ffmpeg core" "$(gzip -9 -c ffmpeg-core-*.wasm | wc -c)" 12582912
     check "HEIC and AVIF decoders" "$(cat libheif-*.wasm avif_dec-*.wasm | gzip -9 | wc -c)" 1048576
     check "AVIF encoder" "$(gzip -9 -c avif_enc-*.wasm | wc -c)" 1310720
+    check "PDF engine" "$(cat pdfium-*.wasm pdfium.worker-*.js | gzip -9 | wc -c)" 2621440

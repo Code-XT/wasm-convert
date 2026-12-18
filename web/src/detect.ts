@@ -47,6 +47,8 @@ export function sniff(head: Uint8Array): Fmt | null {
   if (bytes(head, 0, [0x49, 0x49, 0x2a, 0x00]) || bytes(head, 0, [0x4d, 0x4d, 0x00, 0x2a])) return 'tiff';
   if (bytes(head, 0, [0x00, 0x00, 0x01, 0x00]) && head[4] !== 0) return 'ico';
   if (ascii(head, 0, 'qoif')) return 'qoi';
+  // PDF allows junk before the header; readers look in the first 1 KB.
+  if (decode(head).slice(0, 1024).includes('%PDF-')) return 'pdf';
   // A zip whose first entries name Word's folder. Other zips fall back to the extension.
   if (bytes(head, 0, [0x50, 0x4b, 0x03, 0x04]) && decode(head, HEAD_BYTES).includes('word/')) return 'docx';
   if (head[0] === 0x50 && head[1] >= 0x31 && head[1] <= 0x37 && isSpace(head[2])) return 'pnm';

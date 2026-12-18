@@ -3,7 +3,7 @@ import type { EngineSpec } from './types';
 
 const IMAGES_IN: Fmt[] = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm', 'svg'];
 const PHOTOS: Fmt[] = ['heic', 'avif'];
-const IMAGES_OUT: Fmt[] = ['png', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm'];
+const IMAGES_OUT: Fmt[] = ['png', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'ico', 'qoi', 'tga', 'pnm', 'pdf'];
 const DATA: Fmt[] = ['json', 'yaml', 'toml', 'csv', 'tsv', 'xml'];
 const AUDIO: Fmt[] = ['mp3', 'm4a', 'ogg', 'opus', 'flac', 'wav'];
 const VIDEO: Fmt[] = ['mp4', 'webm', 'mkv', 'mov', 'avi'];
@@ -38,6 +38,17 @@ export const ENGINES: readonly EngineSpec[] = [
     qualityFor: ['avif'],
     uses: 'image-rs',
     adapter: () => import('./avif-enc/adapter'),
+  },
+  {
+    id: 'pdfium',
+    label: 'PDF',
+    approxBytes: 2_190_000,
+    // PDF to PDF splits it into one file per page.
+    conversions: [{ from: ['pdf'], to: [...IMAGES_OUT, 'avif'] }],
+    qualityFor: ['jpeg', 'webp', 'avif'],
+    combines: { from: [...IMAGES_IN, ...PHOTOS, 'pdf'], to: 'pdf' },
+    uses: 'image-rs',
+    adapter: () => import('./pdfium/adapter'),
   },
   {
     id: 'data-rs',

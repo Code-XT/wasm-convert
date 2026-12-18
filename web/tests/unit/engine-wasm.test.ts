@@ -9,6 +9,7 @@ import * as docs from '../../src/engines/docs-rs/pkg/docs_rs_engine.js';
 import * as image from '../../src/engines/image-rs/pkg/image_rs_engine.js';
 import { ENGINES } from '../../src/engines/manifest';
 import { sniff } from '../../src/detect';
+import { mergePdfs, renderPages, splitPages } from '../../src/workers/pdfium';
 
 const spec = (id: string) => ENGINES.find((e) => e.id === id)!;
 const wasm = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)));
@@ -89,5 +90,48 @@ describe('data-rs wasm build', () => {
 
   it('throws readable errors', () => {
     expect(() => data.convert(enc('{'), 'json', 'yaml', true)).toThrow(/invalid JSON/);
+  });
+});
+
+describe('PDFium', () => {
+  const pdfiumWasm = () => WebAssembly.compile(readFileSync(fileURLToPath(new URL('../../node_modules/@embedpdf/pdfium/dist/pdfium.wasm', import.meta.url))));
+  const fixture = () => new Uint8Array(readFileSync(fileURLToPath(new URL('../e2e/fixtures/two-pages.pdf', import.meta.url))));
+
+  it('renders pages at 2 px per point, within bounds', async () => {
+    const mod = await pdfiumWasm();
+    const sizes: number[][] = [];
+    const n = await renderPages(mod, fixture(), { maxWidth: 0, maxHeight: 0 }, async (p) => {
+      sizes.push([p.width, p.height]);
+      expect(p.data.length).toBe(p.width * p.height * 4);
+    });
+    expect(n).toBe(2);
+    // 120x80 px at 96 dpi = 90x60 pt, so 180x120 px.
+    expect(sizes).toEqual([[180, 120], [180, 120]]);
+    const small: number[][] = [];
+    await renderPages(mod, fixture(), { maxWidth: 60, maxHeight: 0 }, async (p) => void small.push([p.width, p.height]));
+    expect(small[0]).toEqual([60, 40]);
+  });
+
+  it('splits, merges, and reads the image engine\'s PDFs', async () => {
+    const mod = await pdfiumWasm();
+    const pages = await splitPages(mod, fixture());
+    expect(pages).toHaveLength(2);
+    expect(sniff(pages[0].subarray(0, 64))).toBe('pdf');
+    const svgPdf = image.convert(SVG, 'svg', 'pdf', 0, 0, 0);
+    const merged = await mergePdfs(mod, [...pages, svgPdf]);
+    let count = 0;
+    let last: number[] = [];
+    await renderPages(mod, merged, { maxWidth: 0, maxHeight: 0 }, async (p, i, n) => {
+      count = n;
+      if (i === n - 1) last = [p.width, p.height, ...p.data.subarray(0, 4)];
+    });
+    expect(count).toBe(3);
+    // The SVG page: 30x20 px -> 22.5x15 pt -> 45x30 px, blue.
+    expect(last).toEqual([45, 30, 0x2f, 0x5b, 0xea, 255]);
+  });
+
+  it('explains files it cannot open', async () => {
+    const mod = await pdfiumWasm();
+    await expect(splitPages(mod, new TextEncoder().encode('%PDF-1.4 nonsense'))).rejects.toThrow(/damaged/);
   });
 });
