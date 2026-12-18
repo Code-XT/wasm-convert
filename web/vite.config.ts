@@ -1,4 +1,7 @@
-import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 import { ENGINE_CACHE } from './src/engines/cache.ts';
@@ -12,6 +15,34 @@ const isolation = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp',
 };
+
+/**
+ * ffmpeg starts its threads from this file as classic scripts. The dev server
+ * would serve it as a module and prepend an `import`, which is a syntax error
+ * there: every thread dies and the engine never finishes loading. Serve it
+ * as it is on disk. (The production build already copies it unchanged.)
+ */
+function rawFfmpegThreadWorker(): Plugin {
+  // The ESM copy, as the app imports it (require.resolve would give the UMD one).
+  const umd = createRequire(import.meta.url).resolve('@ffmpeg/core-mt/worker');
+  const file = umd.replace(/[\\/]umd[\\/]/, '/esm/');
+  return {
+    name: 'raw-ffmpeg-thread-worker',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const [path, query = ''] = (req.url ?? '').split('?');
+        // `?url` is the app importing the file's address: leave that to Vite.
+        if (!path.endsWith('/@ffmpeg/core-mt/dist/esm/ffmpeg-core.worker.js') || /(^|&)(url|import)\b/.test(query)) {
+          return next();
+        }
+        res.setHeader('Content-Type', 'text/javascript');
+        for (const [k, v] of Object.entries(isolation)) res.setHeader(k, v);
+        res.end(readFileSync(file));
+      });
+    },
+  };
+}
 
 export default defineConfig({
   base: './',
@@ -27,6 +58,7 @@ export default defineConfig({
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
   build: { target: 'es2022' },
   plugins: [
+    rawFfmpegThreadWorker(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
