@@ -9,7 +9,8 @@ async function addFiles(page: Page, ...names: string[]) {
 }
 
 const row = (page: Page, name: string) => page.locator('.file', { hasText: name });
-const group = (page: Page, cat: string) => page.locator(`.group[data-category="${cat}"]`);
+/** The bar above the list: "Select all", then what applies to the selected files. */
+const bar = (page: Page) => page.locator('#groups .group');
 
 async function download(page: Page, r: Locator) {
   const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('link', { name: /Download/ }).click()]);
@@ -130,9 +131,9 @@ test('text in SVGs: fonts download only to draw it, and can be left out', async 
 test('converts SVG with a size bound, and zips several results', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'sample.svg', 'sample.png');
-  const g = group(page, 'image');
-  await g.getByRole('checkbox', { name: 'Convert both images the same way' }).check();
-  await g.getByRole('combobox', { name: 'Convert images to' }).selectOption('png');
+  const g = bar(page);
+  await g.getByRole('checkbox', { name: 'Select all 2 files' }).check();
+  await g.getByRole('combobox', { name: 'Convert selected files to' }).selectOption('png');
   await g.getByLabel('Maximum width').fill('240');
   await convertAll(page);
   await expect(page.locator('.file[data-status="done"]')).toHaveCount(2);
@@ -148,9 +149,7 @@ test('converts SVG with a size bound, and zips several results', async ({ page }
 test('data and documents: JSON to YAML, CSV to JSON, Markdown to HTML', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'people.json', 'stock.csv', 'notes.md');
-  // Two data files can share settings; a lone document has nothing to share.
-  await expect(group(page, 'data').getByRole('checkbox', { name: 'Convert both data files the same way' })).not.toBeChecked();
-  await expect(group(page, 'document')).toHaveCount(0);
+  await expect(bar(page).getByRole('checkbox', { name: 'Select all 3 files' })).not.toBeChecked();
   // Defaults never convert a file into its own format.
   await expect(row(page, 'people.json').locator('select.to')).toHaveValue('yaml');
   await expect(row(page, 'notes.md').locator('select.to')).toHaveValue('html');
@@ -233,6 +232,17 @@ test('PDF: pages to pictures, split into pages, and combine with images', async 
   expect(combined.subarray(0, 5).toString()).toBe('%PDF-');
   const pageCount = (combined.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
   expect(pageCount).toBe(4);
+
+  // Two selected: only those go in.
+  await row(page, 'two-pages.pdf').getByRole('checkbox', { name: 'Select two-pages.pdf' }).check();
+  await row(page, 'sample.png').getByRole('checkbox', { name: 'Select sample.png' }).check();
+  const [two] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Combine 2 selected files into one PDF' }).click(),
+  ]);
+  const picked = readFileSync((await two.path())!).toString('latin1');
+  expect((picked.match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(3);
+  await bar(page).getByRole('checkbox', { name: '2 selected' }).uncheck();
 
   await row(page, 'sample.png').locator('select.to').selectOption('pdf');
   await convertAll(page);
@@ -472,7 +482,7 @@ test('"Save all" makes every converter work offline, and asks to keep storage', 
   expect(failed).toEqual([]);
 });
 
-test('settings sit with the files they change; the group option is opt-in', async ({ page }) => {
+test('settings sit with the files they change; selected files change together', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'clip.mp4', 'long.mp4', 'notes.md', 'two-pages.pdf');
   const a = row(page, 'clip.mp4');
@@ -488,25 +498,30 @@ test('settings sit with the files they change; the group option is opt-in', asyn
   await a.locator('select.to').selectOption('mkv');
   await expect(a.getByRole('slider')).toHaveCount(0); // a copy has no quality to pick
 
-  // A PDF and a web page share no target, so no group; two videos do, unticked.
-  await expect(group(page, 'document')).toHaveCount(0);
-  const g = group(page, 'video');
-  const same = g.getByRole('checkbox', { name: 'Convert both videos the same way' });
-  await expect(same).not.toBeChecked();
+  // Nothing selected: the bar only offers to select. Select the two videos.
+  const g = bar(page);
+  await expect(g.getByRole('checkbox', { name: 'Select all 4 files' })).not.toBeChecked();
   await expect(g.getByRole('combobox')).toHaveCount(0);
   await b.locator('select.to').selectOption('mp3');
+  await a.getByRole('checkbox', { name: 'Select clip.mp4' }).check();
+  await b.getByRole('checkbox', { name: 'Select long.mp4' }).check();
+  await expect(g).toContainText('2 selected');
 
-  // Ticked: one target and one set of options for both, and the rows follow.
-  await same.check();
-  await g.getByRole('combobox', { name: 'Convert videos to' }).selectOption('gif');
+  // A format and options for just those two; the rows follow and stay editable.
+  await g.getByRole('combobox', { name: 'Convert selected files to' }).selectOption('gif');
   await expect(a.locator('select.to')).toHaveValue('gif');
   await expect(b.locator('select.to')).toHaveValue('gif');
-  await expect(b.locator('select.to')).toBeDisabled();
-  await expect(g.getByRole('combobox', { name: 'Resolution' })).toHaveValue('480');
-  await expect(a.locator('.opts')).toBeHidden();
-
-  // Unticked: each row is its own again.
-  await same.uncheck();
   await expect(b.locator('select.to')).toBeEnabled();
-  await expect(b.getByRole('combobox', { name: 'Resolution' })).toBeVisible();
+  await expect(row(page, 'notes.md').locator('select.to')).toHaveValue('html');
+  await expect(g.getByRole('combobox', { name: 'Resolution' })).toHaveValue('480');
+  await g.getByRole('combobox', { name: 'Resolution' }).selectOption('360');
+  await expect(a.getByRole('combobox', { name: 'Resolution' })).toHaveValue('360');
+  await expect(b.getByRole('combobox', { name: 'Resolution' })).toHaveValue('360');
+
+  // A PDF and a Markdown file share no format: the bar says so.
+  await a.getByRole('checkbox', { name: 'Select clip.mp4' }).uncheck();
+  await b.getByRole('checkbox', { name: 'Select long.mp4' }).uncheck();
+  await row(page, 'notes.md').getByRole('checkbox', { name: 'Select notes.md' }).check();
+  await row(page, 'two-pages.pdf').getByRole('checkbox', { name: 'Select two-pages.pdf' }).check();
+  await expect(g).toContainText('These files have no format in common.');
 });

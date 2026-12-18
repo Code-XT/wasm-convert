@@ -162,13 +162,15 @@ button, input, select { font: inherit; color: inherit; }
 }
 .link:hover { color: var(--cobalt-hover); }
 
-/* ---------- Settings, one row per kind of file ---------- */
+/* ---------- Selection bar and settings fields ---------- */
 #group-rows { display: flex; flex-direction: column; gap: 0.75rem; }
 
 /* Only for two or more files of a kind: a checkbox, and when ticked, one set of choices. */
 .group { display: flex; flex-direction: column; gap: 0.6rem; }
 .same { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; cursor: pointer; width: fit-content; }
 .same input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--cobalt); }
+.group-rest { display: contents; }
+.hint-line { font-size: var(--s-1); color: var(--ink-soft); padding-left: 1.65rem; }
 .group-body {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem;
   padding-left: 1.65rem;
@@ -183,6 +185,9 @@ button, input, select { font: inherit; color: inherit; }
 
 .field { display: flex; align-items: center; gap: 0.5rem; font-size: var(--s-1); color: var(--ink-soft); border: 0; padding: 0; margin: 0; min-width: 0; }
 .field > span, .field > legend { font-weight: 600; padding: 0; }
+/* Never wider than the row: long option text shortens instead. */
+.field { flex-wrap: wrap; max-width: 100%; }
+.field select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 .field output { color: var(--ink); font-variant-numeric: tabular-nums; }
 .field .hint { font-weight: 400; }
 
@@ -242,6 +247,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Showing the converted file rather than the original. */
 .thumb.is-result { box-shadow: inset 0 0 0 2px var(--done); }
 
+/* Selecting: a checkbox on the thumbnail's corner, once there are two files. */
+.thumb { position: relative; }
+.pick {
+  position: absolute; inset: 0; z-index: 1;
+  display: none; padding: 4px; cursor: pointer;
+}
+.can-select .pick { display: block; }
+.pick input {
+  width: 1.05rem; height: 1.05rem; margin: 0; cursor: pointer;
+  accent-color: var(--cobalt);
+  box-shadow: 0 0 0 2px var(--surface);
+  border-radius: 3px;
+}
+.file.is-selected .thumb { box-shadow: inset 0 0 0 2px var(--cobalt); }
+.file.is-selected { background: linear-gradient(90deg, var(--cobalt-glow), transparent 60%); }
+
 .meta { min-width: 0; }
 .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bytes { font-size: var(--s-1); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
@@ -279,8 +300,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* As wide as the chosen format, so the arrow sits by the name (where supported). */
 .pair .to, .group-pair select { field-sizing: content; }
 @supports not (field-sizing: content) { .pair .to, .group-pair select { min-width: 4.5rem; } }
-/* Set by the group: shown as chosen, not as broken. */
-.file.is-shared .pair .to:disabled { opacity: 1; cursor: default; }
 
 /* The options line sits under the first line, which keeps its own columns. */
 .state-box { grid-row: 1; grid-column: 4; }

@@ -26,8 +26,10 @@ interface Item {
   output?: { blob: Blob; url: string; name: string; key: string; parts: number };
   previewUrl?: string;
   el: HTMLLIElement;
-  /** This file's own options, used unless its group shares one set. */
+  /** This file's options. The selection bar writes into these too. */
   set: Settings;
+  /** Ticked for the selection bar: change several files at once, or combine them. */
+  selected: boolean;
   /** What the row's option controls were built for; rebuilt only when it changes. */
   optsKey?: string;
 }
@@ -44,13 +46,6 @@ interface Settings {
   svgText: boolean;
 }
 
-/** "Convert all … the same way": off until the user ticks it. */
-interface GroupSettings {
-  same: boolean;
-  target: Fmt;
-  set: Settings;
-}
-
 const DEFAULT_QUALITY: Record<Category, number> = { image: 85, data: 0, document: 85, audio: 75, video: 75 };
 const freshSettings = (cat: Category): Settings => ({
   quality: DEFAULT_QUALITY[cat], maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true,
@@ -65,10 +60,6 @@ const PREFERRED: Record<Category, Fmt[]> = {
   audio: ['mp3', 'm4a', 'wav'],
   video: ['mp4', 'webm', 'gif'],
 };
-
-const SETTINGS = Object.fromEntries(
-  CATEGORIES.map((c) => [c.id, { same: false, target: PREFERRED[c.id][0], set: freshSettings(c.id) }]),
-) as Record<Category, GroupSettings>;
 
 const IMAGE_PREVIEW: Fmt[] = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif'];
 const VIDEO_PREVIEW: Fmt[] = ['mp4', 'webm', 'mov'];
@@ -115,7 +106,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(
 /** For listing targets: these don't depend on the file's options. */
 const baseSource = (i: Item): Source => ({ format: i.det.format!, animated: i.det.animated, text: !!i.det.text });
 /** For routing to an engine: SVG text left out needs no fonts. */
-const source = (i: Item): Source => ({ ...baseSource(i), text: !!i.det.text && settingsOf(i).svgText });
+const source = (i: Item): Source => ({ ...baseSource(i), text: !!i.det.text && i.set.svgText });
 const categoryOf = (i: Item): Category => FORMATS[i.det.format!].category;
 const isBusy = (i: Item) => i.status === 'queued' || i.status === 'loading' || i.status === 'converting';
 
@@ -183,6 +174,7 @@ async function addFiles(files: File[]) {
       progress: null,
       el: rowTpl.content.firstElementChild!.cloneNode(true) as HTMLLIElement,
       set: freshSettings(det.format ? FORMATS[det.format].category : 'image'),
+      selected: false,
     };
     if (det.format && (IMAGE_PREVIEW.includes(det.format) || VIDEO_PREVIEW.includes(det.format))) {
       item.previewUrl = URL.createObjectURL(file);
@@ -220,8 +212,6 @@ function pickTarget(item: Item): Fmt | null {
   const from = item.det.format;
   if (!from) return null;
   const options = targetsFor(baseSource(item));
-  const cat = categoryOf(item);
-  if (sharing(cat) && options.includes(SETTINGS[cat].target)) return SETTINGS[cat].target;
   const preferred = PREFERRED[categoryOf(item)].find((f) => f !== from && options.includes(f));
   return preferred ?? options.find((f) => f !== from) ?? options[0] ?? null;
 }
@@ -239,9 +229,16 @@ function bindRow(item: Item) {
     item.pinned = true;
     preloadFor(item);
     render(item);
-    renderGroups();
+    renderSelection();
   });
   row.querySelector('.remove')!.addEventListener('click', () => removeItem(item));
+  const pick = row.querySelector<HTMLInputElement>('.select')!;
+  pick.disabled = !item.det.format;
+  pick.addEventListener('change', () => {
+    item.selected = pick.checked;
+    render(item);
+    renderSelection();
+  });
 
   const thumb = row.querySelector<HTMLDivElement>('.thumb')!;
   if (item.previewUrl && VIDEO_PREVIEW.includes(item.det.format!)) {
@@ -298,10 +295,11 @@ function render(item: Item) {
 
   const sel = row.querySelector<HTMLSelectElement>('.to')!;
   if (item.target) sel.value = item.target;
-  const shared = !!item.det.format && sharing(categoryOf(item));
-  sel.disabled = isBusy(item) || shared;
-  row.classList.toggle('is-shared', shared);
-  sel.title = shared ? 'Set for the whole group above' : '';
+  sel.disabled = isBusy(item);
+  row.classList.toggle('is-selected', item.selected);
+  const pick = row.querySelector<HTMLInputElement>('.select')!;
+  pick.checked = item.selected;
+  pick.setAttribute('aria-label', `Select ${item.file.name}`);
   row.querySelector<HTMLButtonElement>('.remove')!.disabled = isBusy(item);
   renderOpts(item);
 
@@ -376,103 +374,110 @@ $('clear').addEventListener('click', () => {
   for (const item of [...items]) if (!isBusy(item)) removeItem(item);
 });
 
-/* ---------- Settings: one row per kind of file ---------- */
+/* ---------- Selection and per-file settings ---------- */
 
 function convertible(): Item[] {
   return items.filter((i) => i.det.format);
 }
 
-function itemsIn(cat: Category): Item[] {
-  return convertible().filter((i) => categoryOf(i) === cat);
+const selected = () => convertible().filter((i) => i.selected);
+
+/** Targets every one of these files can become. */
+function commonTargets(files: Item[]): Fmt[] {
+  return files.map((i) => targetsFor(baseSource(i))).reduce((a, b) => a.filter((f) => b.includes(f)));
 }
+
+/** The selection bar's own choices; writing an option sets it on every selected file. */
+let bulkTarget: Fmt | null = null;
+let bulkSet: Settings | null = null;
+
+const selBox = el('input', { type: 'checkbox' });
+const selText = el('span');
+const selBody = el('div', { className: 'group-rest' });
+const selBar = el('div', { className: 'group' }, el('label', { className: 'same' }, selBox, selText), selBody);
+// Some selected: clear them. None: select every idle file.
+selBox.addEventListener('change', () => {
+  const on = selected().length === 0;
+  for (const i of convertible()) {
+    i.selected = on && !isBusy(i);
+    render(i);
+  }
+  renderSelection();
+});
 
 /**
- * Files of one kind that can share a target: at least two, with a target in
- * common. Only these get the "same way" option.
+ * Above the list: "Select all" while nothing is selected; once files are,
+ * a target and options that apply to just those. Rebuilt when the selection
+ * or a target changes, not on every keystroke.
  */
-function groupable(cat: Category): { members: Item[]; options: Fmt[] } | null {
-  const members = itemsIn(cat);
-  if (members.length < 2) return null;
-  const options = members.map((i) => targetsFor(baseSource(i))).reduce((a, b) => a.filter((f) => b.includes(f)));
-  return options.length ? { members, options } : null;
-}
-
-/** Whether a kind of file is converted the same way, by the group's choices. */
-function sharing(cat: Category): boolean {
-  return SETTINGS[cat].same && !!groupable(cat);
-}
-
-function settingsOf(item: Item): Settings {
-  const cat = categoryOf(item);
-  return sharing(cat) ? SETTINGS[cat].set : item.set;
-}
-
-/** Rebuilds the group bar. Called when files or targets change, not on every keystroke. */
-function renderGroups() {
-  const rows: HTMLElement[] = [];
-  for (const c of CATEGORIES) {
-    const g = groupable(c.id);
-    if (g) rows.push(groupRow(c.id, g, c.many));
+function renderSelection() {
+  const all = convertible();
+  const picked = selected();
+  list.classList.toggle('can-select', all.length > 1);
+  groupsSection.hidden = all.length < 2;
+  if (all.length < 2) {
+    for (const i of picked) i.selected = false;
+    updateControls();
+    return;
   }
-  groupRows.replaceChildren(...rows);
-  groupsSection.hidden = rows.length === 0;
-  updateControls();
-}
 
-function groupRow(cat: Category, g: { members: Item[]; options: Fmt[] }, noun: string): HTMLElement {
-  const s = SETTINGS[cat];
-  const row = el('div', { className: 'group' });
-  row.dataset.category = cat;
-  const n = g.members.length;
+  // The checkbox stays the same element, so a click on it is never lost to a rebuild.
+  if (selBar.parentNode !== groupRows) groupRows.replaceChildren(selBar);
+  selBox.checked = picked.length === all.length;
+  selBox.indeterminate = picked.length > 0 && picked.length < all.length;
+  selText.textContent = picked.length ? `${picked.length} selected` : `Select all ${all.length} files`;
+  const bar = selBody;
+  bar.replaceChildren();
 
-  const box = el('input', { type: 'checkbox', checked: s.same });
-  box.addEventListener('change', () => {
-    s.same = box.checked;
-    if (s.same) {
-      // Start from the first file's choices, so ticking the box changes as little as possible.
-      const first = g.members[0];
-      s.target = first.target && g.options.includes(first.target) ? first.target : defaultTarget(cat, g);
-      s.set = { ...first.set };
+  if (picked.length) {
+    const options = commonTargets(picked);
+    if (bulkTarget && !options.includes(bulkTarget)) bulkTarget = null;
+    if (!options.length) {
+      bar.append(el('p', { className: 'hint-line', textContent: 'These files have no format in common.' }));
+    } else {
+      const select = el('select');
+      select.setAttribute('aria-label', 'Convert selected files to');
+      select.add(new Option('Choose a format', ''));
+      const allPdf = picked.every((m) => m.det.format === 'pdf');
+      for (const f of options) select.add(new Option(targetLabel(f, allPdf ? 'pdf' : null), f));
+      select.value = bulkTarget ?? '';
+      select.addEventListener('change', () => {
+        bulkTarget = (select.value || null) as Fmt | null;
+        if (bulkTarget) {
+          // Start from the first file's options, so choosing a format changes as little as possible.
+          bulkSet = { ...picked[0].set };
+          for (const i of picked) {
+            if (isBusy(i)) continue;
+            i.target = bulkTarget;
+            i.pinned = true;
+            preloadFor(i);
+            render(i);
+          }
+        }
+        renderSelection();
+      });
+      const body = el('div', { className: 'group-body' },
+        el('div', { className: 'group-pair' }, el('span', { className: 'arrow', ariaHidden: 'true' }), select));
+      if (bulkTarget && bulkSet) {
+        const shared = new Proxy(bulkSet, {
+          set(t, k, v) {
+            (t as unknown as Record<string | symbol, unknown>)[k] = v;
+            for (const i of selected()) {
+              (i.set as unknown as Record<string | symbol, unknown>)[k] = v;
+              i.optsKey = undefined; // show the new value in the row
+              render(i);
+            }
+            return true;
+          },
+        });
+        body.append(...optionFields(shared, picked, bulkTarget, () => updateControls()));
+      }
+      bar.append(body);
     }
-    applyGroup(cat);
-    renderGroups();
-  });
-  row.append(el('label', { className: 'same' }, box, n === 2 ? `Convert both ${noun} the same way` : `Convert all ${n} ${noun} the same way`));
-  if (!s.same) return row;
-
-  if (!g.options.includes(s.target)) s.target = defaultTarget(cat, g);
-  const select = el('select');
-  select.setAttribute('aria-label', `Convert ${noun} to`);
-  const allPdf = g.members.every((m) => m.det.format === 'pdf');
-  for (const f of g.options) select.add(new Option(targetLabel(f, allPdf ? 'pdf' : null), f));
-  select.value = s.target;
-  select.addEventListener('change', () => {
-    s.target = select.value as Fmt;
-    applyGroup(cat);
-    renderGroups();
-  });
-  const body = el('div', { className: 'group-body' },
-    el('div', { className: 'group-pair' }, el('span', { className: 'arrow', ariaHidden: 'true' }), select),
-    ...optionFields(s.set, g.members, s.target, () => updateControls()),
-  );
-  row.append(body);
-  return row;
-}
-
-/** A default some file actually changes into: for JSON and CSV, YAML rather than JSON. */
-function defaultTarget(cat: Category, g: { members: Item[]; options: Fmt[] }): Fmt {
-  const useful = (f: Fmt) => g.options.includes(f) && g.members.some((m) => m.det.format !== f);
-  return PREFERRED[cat].find(useful) ?? g.options.find(useful) ?? g.options[0];
-}
-
-/** Points every idle file of a kind at the group's target, or back to its own choice. */
-function applyGroup(cat: Category) {
-  for (const item of itemsIn(cat)) {
-    if (isBusy(item)) continue;
-    if (sharing(cat)) item.target = SETTINGS[cat].target;
-    preloadFor(item);
-    render(item);
+  } else {
+    bulkTarget = null;
   }
+  updateControls();
 }
 
 /** The option controls a target uses, labelled for what they change. */
@@ -492,15 +497,14 @@ function optionFields(set: Settings, files: Item[], target: Fmt, changed: () => 
   return fields;
 }
 
-/** A row's own option controls, hidden while its group shares one set. */
+/** A row's own option controls. */
 function renderOpts(item: Item) {
   const box = item.el.querySelector<HTMLFieldSetElement>('.opts')!;
-  const shared = !!item.det.format && sharing(categoryOf(item));
-  const key = `${item.target}|${shared}`;
+  const key = String(item.target);
   box.disabled = isBusy(item);
   if (item.optsKey === key) return;
   item.optsKey = key;
-  box.replaceChildren(...(item.target && !shared ? optionFields(item.set, [item], item.target, () => updateControls()) : []));
+  box.replaceChildren(...(item.target ? optionFields(item.set, [item], item.target, () => updateControls()) : []));
 }
 
 function qualityField(set: Settings, label: string, lossless: () => boolean, changed: () => void): HTMLElement {
@@ -565,7 +569,7 @@ function prettyField(set: Settings, target: Fmt, changed: () => void): HTMLEleme
 function svgTextField(set: Settings, changed: () => void): HTMLElement {
   const spec = ENGINES.find((e) => e.conversions.some((g) => g.needs === 'text'));
   const select = el('select');
-  select.add(new Option(`Draw it (fonts: ${formatBytes(spec?.approxBytes ?? 0)} download)`, 'draw'));
+  select.add(new Option(`Draw it (${formatBytes(spec?.approxBytes ?? 0)} of fonts)`, 'draw'));
   select.add(new Option('Leave it out', 'skip'));
   select.value = set.svgText ? 'draw' : 'skip';
   select.addEventListener('change', () => {
@@ -577,7 +581,7 @@ function svgTextField(set: Settings, changed: () => void): HTMLElement {
 
 function opts(item: Item): ConvertOpts {
   const cat = categoryOf(item);
-  const s = settingsOf(item);
+  const s = item.set;
   const o: ConvertOpts = {};
   if (item.target && usesQuality(source(item), item.target)) o.quality = s.quality;
   if (cat === 'image' || cat === 'video') {
@@ -616,7 +620,7 @@ function updateControls() {
   if (!combining) {
     const n = combinable().length;
     combineBtn.hidden = n < 2;
-    combineBtn.textContent = `Combine ${n} files into one PDF`;
+    combineBtn.textContent = `Combine ${n} ${combiningSelection() ? 'selected ' : ''}files into one PDF`;
   }
 }
 
@@ -624,7 +628,7 @@ function layout() {
   filesSection.hidden = items.length === 0;
   drop.classList.toggle('is-compact', items.length > 0);
   $('drop-title').textContent = items.length ? 'Drop more files here' : 'Drop files here to convert them';
-  renderGroups();
+  renderSelection();
 }
 
 /* ---------- Converting ---------- */
@@ -721,8 +725,12 @@ let combining = false;
 /** Files that can go into one PDF, in list order. */
 function combinable(): Item[] {
   const ok = combiner?.combines?.from ?? [];
-  return items.filter((i) => i.det.format && ok.includes(i.det.format));
+  const all = items.filter((i) => i.det.format && ok.includes(i.det.format));
+  const picked = all.filter((i) => i.selected);
+  // Two or more selected: just those, in list order.
+  return picked.length >= 2 ? picked : all;
 }
+const combiningSelection = () => combinable().some((i) => i.selected);
 
 combineBtn.addEventListener('click', async () => {
   const files = combinable();
