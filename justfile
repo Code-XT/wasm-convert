@@ -29,16 +29,18 @@ setup:
     cd web && npm ci
 
 # Dev server with hot reload (no service worker in dev)
-dev: build-wasm
-    cd web && npm run dev
+# Extra options go to Vite, e.g. `just dev --host` to open it from another device
+dev *args: build-wasm
+    cd web && npm run dev -- {{args}}
 
 # Production build into web/dist
 build: build-wasm
     cd web && npm run build
 
-# Serve the production build (offline mode works here)
-preview: build
-    cd web && npm run preview
+# Serve the production build (offline mode works here). Extra options go to
+# Vite, e.g. `just preview --host` to open it from a phone (see README)
+preview *args: build
+    cd web && npm run preview -- {{args}}
 
 # All tests: Rust engines, TS unit tests, browser end-to-end
 test: build

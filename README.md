@@ -117,6 +117,19 @@ header Cross-Origin-Embedder-Policy require-corp
 The app loads nothing from other origins, so `require-corp` blocks nothing. Anything added later from
 another origin (analytics, a CDN font) would need a `Cross-Origin-Resource-Policy` header or CORS.
 
+## Trying it on a phone
+
+`just preview --host` (or `just dev --host`) serves the app on your network and prints the address,
+such as `http://192.168.1.8:4173/`. Converting works there, but browsers treat a plain `http://` address
+other than `localhost` as insecure: no installing, no offline mode, and video runs single-threaded.
+For the full app on a phone:
+
+- **Android, over USB:** turn on USB debugging, then run `adb reverse tcp:4173 tcp:4173` and open
+  `http://localhost:4173/` on the phone. It counts as `localhost`, so everything works.
+- **Any phone, over HTTPS:** serve the build with a certificate the phone trusts (for example one
+  made with mkcert, with its root certificate installed on the phone), or deploy it to a real host.
+  A certificate the phone doesn't trust won't do: browsers refuse service workers on such pages.
+
 ## Licences
 
 Our code: MIT. ffmpeg.wasm's core is built with x264/x265 and is **GPL-2.0-or-later**: publishing the
