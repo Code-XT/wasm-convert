@@ -213,6 +213,7 @@ name = "image-rs-engine"
 version = "0.1.0"
 dependencies = [
  "image",
+ "miniz_oxide 0.8.9",
  "resvg",
  "wasm-bindgen",
 ]

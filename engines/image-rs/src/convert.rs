@@ -53,6 +53,16 @@ pub fn convert(bytes: &[u8], from: Option<Fmt>, to: Fmt, opts: Opts) -> Result<V
         return Err(format!("{} files can't be written yet", to.id()));
     }
 
+    // A JPEG goes onto a PDF page as-is, unless it has to shrink.
+    if from == Fmt::Jpeg && to == Fmt::Pdf {
+        if let Some((w, h, pdf)) = crate::pdf::from_jpeg(bytes) {
+            let fits = (opts.max_width == 0 || w <= opts.max_width) && (opts.max_height == 0 || h <= opts.max_height);
+            if fits && (w as u64 * h as u64) <= MAX_PIXELS {
+                return Ok(pdf);
+            }
+        }
+    }
+
     let img = decode(bytes, from, opts)?;
     let img = resize(img, from, to, opts);
     let img = prepare(img, to);
@@ -183,6 +193,7 @@ fn encode(img: &DynamicImage, to: Fmt, quality: u8) -> Result<Vec<u8>, String> {
     let mut out = Cursor::new(Vec::new());
     let res = match to {
         Fmt::Jpeg => img.write_with_encoder(JpegEncoder::new_with_quality(&mut out, q)),
+        Fmt::Pdf => return Ok(crate::pdf::from_image(img)),
         _ => img.write_to(&mut out, to.image_format().expect("raster format")),
     };
     res.map_err(|e| format!("could not encode {}: {e}", to.id()))?;

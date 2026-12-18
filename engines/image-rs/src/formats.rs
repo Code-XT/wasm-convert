@@ -16,10 +16,12 @@ pub enum Fmt {
     Pnm,
     Avif,
     Svg,
+    /// Output only: the image on a page.
+    Pdf,
 }
 
 impl Fmt {
-    pub const ALL: [Fmt; 12] = [
+    pub const ALL: [Fmt; 13] = [
         Fmt::Png,
         Fmt::Jpeg,
         Fmt::Gif,
@@ -32,6 +34,7 @@ impl Fmt {
         Fmt::Pnm,
         Fmt::Avif,
         Fmt::Svg,
+        Fmt::Pdf,
     ];
 
     pub fn parse(s: &str) -> Option<Fmt> {
@@ -48,6 +51,7 @@ impl Fmt {
             "pnm" | "ppm" | "pgm" | "pbm" | "pam" => Fmt::Pnm,
             "avif" => Fmt::Avif,
             "svg" => Fmt::Svg,
+            "pdf" => Fmt::Pdf,
             _ => return None,
         })
     }
@@ -66,6 +70,7 @@ impl Fmt {
             Fmt::Pnm => "pnm",
             Fmt::Avif => "avif",
             Fmt::Svg => "svg",
+            Fmt::Pdf => "pdf",
         }
     }
 
@@ -83,13 +88,13 @@ impl Fmt {
             Fmt::Tga => ImageFormat::Tga,
             Fmt::Pnm => ImageFormat::Pnm,
             Fmt::Avif => ImageFormat::Avif,
-            Fmt::Svg => return None,
+            Fmt::Svg | Fmt::Pdf => return None,
         })
     }
 
     pub fn can_decode(self) -> bool {
-        // AVIF decoding needs dav1d (C): not in v1.
-        !matches!(self, Fmt::Avif)
+        // AVIF goes through dav1d and PDF through PDFium, in the app.
+        !matches!(self, Fmt::Avif | Fmt::Pdf)
     }
 
     pub fn can_encode(self) -> bool {

@@ -5,6 +5,7 @@
 
 pub mod convert;
 pub mod formats;
+mod pdf;
 mod svg;
 
 use wasm_bindgen::prelude::*;

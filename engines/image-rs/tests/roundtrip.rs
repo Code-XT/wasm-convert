@@ -45,6 +45,11 @@ fn every_pair_round_trips() {
             for to in targets() {
                 let out = convert(&input, Some(from), to, Opts::default())
                     .unwrap_or_else(|e| panic!("{} -> {} (alpha={alpha}): {e}", from.id(), to.id()));
+                if to == Fmt::Pdf {
+                    // No PDF reader here: the app's PDFium tests read these back.
+                    assert!(out.starts_with(b"%PDF-1.4") && out.ends_with(b"%%EOF\n"), "{} -> pdf", from.id());
+                    continue;
+                }
                 let img = decode(&out, to);
                 assert_eq!(img.dimensions(), (W, H), "{} -> {}", from.id(), to.id());
             }
@@ -116,6 +121,28 @@ fn encode_rgba_applies_bounds_and_alpha_rules() {
     assert_eq!(img.dimensions(), (20, 10));
     assert!(img.to_rgb8().get_pixel(5, 5).0.iter().all(|&c| c > 245), "flattened on white");
     assert!(image_rs_engine::convert::encode_rgba(px, Fmt::Svg, Opts::default()).is_err());
+}
+
+#[test]
+fn pdf_pages_hold_the_image() {
+    // JPEG goes in untouched.
+    let jpg = convert(&source(false), Some(Fmt::Png), Fmt::Jpeg, Opts::default()).unwrap();
+    let pdf = convert(&jpg, Some(Fmt::Jpeg), Fmt::Pdf, Opts::default()).unwrap();
+    assert!(pdf.windows(jpg.len()).any(|w| w == jpg.as_slice()), "JPEG bytes embedded as-is");
+    assert!(String::from_utf8_lossy(&pdf).contains("/DCTDecode"));
+    // Transparency becomes a soft mask; page is the image at 96 dpi.
+    let bytes = convert(&source(true), Some(Fmt::Png), Fmt::Pdf, Opts::default()).unwrap();
+    let pdf = String::from_utf8_lossy(&bytes).into_owned();
+    assert!(pdf.contains("/SMask 6 0 R") && pdf.contains("/FlateDecode"));
+    assert!(pdf.contains(&format!("/MediaBox [0 0 {} {}]", W as f64 * 0.75, H as f64 * 0.75)), "{}", &pdf[..300]);
+    // The xref offset (in bytes) points at the table, and each entry at its object.
+    let xref_at: usize = pdf.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
+    assert!(bytes[xref_at..].starts_with(b"xref"));
+    let table = String::from_utf8_lossy(&bytes[xref_at..]).into_owned();
+    for (n, line) in table.lines().skip(3).take_while(|l| l.ends_with(" n ")).enumerate() {
+        let at: usize = line[..10].parse().unwrap();
+        assert!(bytes[at..].starts_with(format!("{} 0 obj", n + 1).as_bytes()), "object {}", n + 1);
+    }
 }
 
 const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
