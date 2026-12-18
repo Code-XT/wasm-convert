@@ -126,9 +126,18 @@ For the full app on a phone:
 
 - **Android, over USB:** turn on USB debugging, then run `adb reverse tcp:4173 tcp:4173` and open
   `http://localhost:4173/` on the phone. It counts as `localhost`, so everything works.
-- **Any phone, over HTTPS:** serve the build with a certificate the phone trusts (for example one
-  made with mkcert, with its root certificate installed on the phone), or deploy it to a real host.
-  A certificate the phone doesn't trust won't do: browsers refuse service workers on such pages.
+- **Any phone, through an HTTPS tunnel**, with `just preview` running:
+  - Tailscale (phone on the same tailnet, stays private): `tailscale serve --bg 4173`, then open
+    `https://<machine>.<tailnet>.ts.net/`. Needs HTTPS turned on for the tailnet.
+  - Cloudflare (public, no account): `cloudflared tunnel --url http://localhost:4173`.
+  - ngrok (public, account): `ngrok http 4173`.
+
+  The dev and preview servers accept these host names (`allowedHosts` in `vite.config.ts`). A
+  public tunnel makes the app reachable by anyone with the link while it runs; files being
+  converted still never leave the device. The installed app and its offline copy belong to the
+  tunnel's address, so a tunnel with a new random address each run means a fresh install.
+- A self-signed certificate (e.g. https-localhost) won't do: the phone doesn't trust it, and
+  browsers refuse service workers on such pages.
 
 ## Licences
 

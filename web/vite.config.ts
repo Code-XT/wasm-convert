@@ -44,10 +44,14 @@ function rawFfmpegThreadWorker(): Plugin {
   };
 }
 
+// Vite refuses unknown host names (DNS rebinding protection). These are the
+// HTTPS tunnels that put the app on a phone with a trusted certificate.
+const tunnels = ['.ts.net', '.trycloudflare.com', '.ngrok-free.app', '.ngrok.app'];
+
 export default defineConfig({
   base: './',
-  server: { headers: isolation },
-  preview: { headers: isolation },
+  server: { headers: isolation, allowedHosts: tunnels },
+  preview: { headers: isolation, allowedHosts: tunnels },
   worker: {
     format: 'es',
     // Code split inside a worker (codec glue loaded on demand) is engine code
