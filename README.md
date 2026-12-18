@@ -1,0 +1,81 @@
+# wasm-convert
+
+A file converter that runs entirely in the browser. Files never leave the device,
+and after the first visit it works offline. Conversions run in WebAssembly
+inside Web Workers. Light and dark themes (follows the system, or pick one).
+
+| Kind | Reads | Writes | Engine |
+|---|---|---|---|
+| Images | PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, QOI, TGA, PNM, SVG | PNG, JPEG, WebP (lossy or lossless), GIF, BMP, TIFF, ICO, QOI, TGA, PNM | `image-rs` (Rust) + libwebp |
+| Data | JSON, YAML, TOML, CSV, TSV, XML | any of those | `data-rs` (Rust) |
+| Documents | Markdown | HTML | `data-rs` (Rust) |
+| Audio | MP3, M4A, OGG, Opus, FLAC, WAV | any of those | ffmpeg.wasm |
+| Video | MP4, WebM, MKV, MOV, AVI | any of those, plus GIF, animated WebP, and audio only | ffmpeg.wasm |
+| Animated GIF | GIF | MP4, WebM, animated WebP, GIF | ffmpeg.wasm |
+
+## How it loads
+
+1. The first page load is only the app shell: about 14 KB of JS (gzipped), no converter.
+2. Dropping a file starts downloading the engine that reads it, while you pick the output:
+   images ~940 KB, data and documents ~370 KB, audio and video ~10 MB (all gzipped).
+3. The service worker stores each engine once used; after that it loads instantly, online or offline.
+   The footer shows each engine's state and can save any of them for offline use ahead of time.
+
+## Notes on behaviour
+
+- **Video:** if the target container can hold the existing streams and nothing is resized, streams are
+  copied rather than re-encoded (MKV ⇄ MP4 ⇄ MOV with H.264/AAC is near-instant). Otherwise H.264/AAC
+  for MP4 and MOV, VP8/Opus for WebM (VP9 is much slower in wasm), MPEG-4/MP3 for AVI.
+  Long conversions show progress and can be cancelled.
+- **Data:** keys keep their order. CSV numbers and true/false become typed values; codes like `007` stay
+  text. The CSV delimiter (`,` `;` tab `|`) is guessed. Nested objects become `a.b` columns in CSV. XML uses
+  `@attr` and `#text` keys, and repeated elements become lists. TOML has no null, so empty fields are dropped.
+- **WebP:** quality below 100 uses libwebp (lossy); 100 is lossless.
+
+## Layout
+
+```
+engines/image-rs/        Rust: image decode/resize/encode, SVG rendering
+engines/data-rs/         Rust: JSON/YAML/TOML/CSV/TSV/XML through one value model, Markdown -> HTML
+web/
+  src/engines/manifest.ts    what each engine converts (pairs, not a cross product); no wasm needed to read it
+  src/engines/pool.ts        worker pool sharing modules compiled once on the main thread
+  src/engines/host.ts        lazy loading and offline cache checks
+  src/engines/ffmpeg/args.ts ffmpeg command lines (pure, unit-tested)
+  src/workers/               one worker script per Rust engine
+  src/detect.ts              format sniffing (signatures, then extension, then a text guess)
+  src/main.ts, theme.ts      UI
+```
+
+## Adding an engine
+
+1. Build it (a Rust crate, or a ready-made wasm port).
+2. Add `web/src/engines/<id>/adapter.ts` exporting `assetUrls()` and `load()`.
+3. Add an entry to `web/src/engines/manifest.ts` with its conversion groups.
+
+## Commands
+
+Needs Rust with the `wasm32-unknown-unknown` target, `wasm-pack`, `wasm-bindgen`, `binaryen`, Node 20+ and `just`.
+
+```
+just setup        # npm ci
+just dev          # build wasm + Vite dev server
+just preview      # production build at http://localhost:4173 (offline mode works here)
+just test         # cargo test (both engines) + vitest + Playwright
+just size         # check size budgets
+just build-wasm avif   # optional AVIF output in the Rust image engine (+340 KB, ~7 s per megapixel)
+```
+
+## Licences
+
+Our code: MIT. ffmpeg.wasm's core is built with x264/x265 and is **GPL-2.0-or-later**: publishing the
+site means offering that part under the GPL (its source is public at github.com/ffmpegwasm/ffmpeg.wasm).
+libwebp (via jSquash) is BSD/Apache.
+
+## Known limits
+
+- No AVIF or HEIC input. AVIF output is opt-in (slow in wasm).
+- ffmpeg.wasm runs single-threaded: video re-encoding is several times slower than native ffmpeg.
+  Inputs over 1.5 GB are refused.
+- Text inside SVGs isn't drawn yet (no fonts are bundled).
+- Animated GIFs need the looping marker to be recognised as animated (nearly all have it).
