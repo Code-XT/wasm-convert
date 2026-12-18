@@ -354,6 +354,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .out a:hover { box-shadow: inset 0 0 0 1px var(--done); }
 .out button { color: var(--ink-soft); background: none; box-shadow: inset 0 0 0 1px var(--rule); }
 .out button:hover { color: var(--error); box-shadow: inset 0 0 0 1px var(--error); }
+.out .convert-one { color: var(--cobalt); background: var(--cobalt-glow); box-shadow: none; }
+.out .convert-one:hover { color: var(--cobalt-hover); box-shadow: inset 0 0 0 1px var(--cobalt); }
 
 .remove {
   background: none; border: 0; cursor: pointer;

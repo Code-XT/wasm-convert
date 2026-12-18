@@ -319,6 +319,12 @@ function render(item: Item) {
       textContent: `Download ${formatBytes(item.output.blob.size)}`,
       ariaLabel: `Download ${item.output.name}, ${formatBytes(item.output.blob.size)}`,
     }));
+  } else if (needsConvert(item)) {
+    // Just this file: ready, changed since its last result, or failed.
+    const one = el('button', { type: 'button', className: 'convert-one', textContent: item.status === 'error' ? 'Try again' : 'Convert' });
+    one.setAttribute('aria-label', `${item.status === 'error' ? 'Try again with' : 'Convert'} ${item.file.name}`);
+    one.addEventListener('click', () => startJobs([item]));
+    out.replaceChildren(one);
   } else if (isBusy(item) && item.abort) {
     const cancel = el('button', { type: 'button', textContent: 'Cancel' });
     cancel.addEventListener('click', () => item.abort?.abort());
@@ -597,10 +603,11 @@ function opts(item: Item): ConvertOpts {
 /** A conversion is redone only when its result would differ. */
 const jobKey = (item: Item) => `${item.target}|${JSON.stringify(opts(item))}`;
 
+/** Ready to convert: never converted, changed since its result, or failed. */
+const needsConvert = (i: Item) => !!i.det.format && !!i.target && !isBusy(i) && (!i.output || i.output.key !== jobKey(i));
+
 function todo(): Item[] {
-  return items.filter(
-    (i) => i.det.format && i.target && !isBusy(i) && (!i.output || i.output.key !== jobKey(i)),
-  );
+  return items.filter(needsConvert);
 }
 
 function updateControls() {
@@ -610,11 +617,14 @@ function updateControls() {
       render(item);
     }
   }
-  const n = todo().length;
+  const n = buttonJobs().length;
   const busy = items.some(isBusy);
+  const sel = partlySelected() ? 'selected ' : '';
   convertBtn.disabled = n === 0;
   convertBtn.textContent =
-    n === 0 ? (busy ? 'Converting…' : 'All converted') : n === 1 ? 'Convert 1 file' : `Convert ${n} files`;
+    n === 0
+      ? busy ? 'Converting…' : sel ? 'Selected files converted' : 'All converted'
+      : `Convert ${n} ${sel}${n === 1 ? 'file' : 'files'}`;
   // Offered once there is more than one result to bundle.
   zipBtn.hidden = items.filter((i) => i.status === 'done').length < 2;
   if (!combining) {
@@ -633,8 +643,22 @@ function layout() {
 
 /* ---------- Converting ---------- */
 
-convertBtn.addEventListener('click', () => {
-  const jobs = todo();
+/** What the main button converts: the selected files if any are selected, otherwise all. */
+function buttonJobs(): Item[] {
+  const all = todo();
+  return partlySelected() ? all.filter((i) => i.selected) : all;
+}
+
+/** Some files selected but not all: only then does "selected" narrow anything. */
+const partlySelected = () => {
+  const n = selected().length;
+  return n > 0 && n < convertible().length;
+};
+
+convertBtn.addEventListener('click', () => startJobs(buttonJobs()));
+
+function startJobs(jobs: Item[]) {
+  if (!jobs.length) return;
   for (const item of jobs) {
     item.status = 'queued';
     item.message = '';
@@ -643,7 +667,7 @@ convertBtn.addEventListener('click', () => {
   }
   updateControls();
   void Promise.all(jobs.map(convertItem)).then(() => announceBatch(jobs));
-});
+}
 
 async function convertItem(item: Item) {
   const from = item.det.format!;
@@ -723,14 +747,19 @@ const combiner = ENGINES.find((e) => e.combines);
 let combining = false;
 
 /** Files that can go into one PDF, in list order. */
-function combinable(): Item[] {
+/** Every file the PDF engine can put into a combined PDF. */
+function combinableAll(): Item[] {
   const ok = combiner?.combines?.from ?? [];
-  const all = items.filter((i) => i.det.format && ok.includes(i.det.format));
-  const picked = all.filter((i) => i.selected);
-  // Two or more selected: just those, in list order.
-  return picked.length >= 2 ? picked : all;
+  return items.filter((i) => i.det.format && ok.includes(i.det.format));
 }
-const combiningSelection = () => combinable().some((i) => i.selected);
+
+/** What Combine takes: two or more selected (but not all) of them, in list order; else all. */
+function combinable(): Item[] {
+  const all = combinableAll();
+  const picked = all.filter((i) => i.selected);
+  return picked.length >= 2 && picked.length < all.length ? picked : all;
+}
+const combiningSelection = () => combinable().length < combinableAll().length;
 
 combineBtn.addEventListener('click', async () => {
   const files = combinable();

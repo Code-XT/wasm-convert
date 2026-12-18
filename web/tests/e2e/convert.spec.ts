@@ -242,7 +242,9 @@ test('PDF: pages to pictures, split into pages, and combine with images', async 
   ]);
   const picked = readFileSync((await two.path())!).toString('latin1');
   expect((picked.match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(3);
-  await bar(page).getByRole('checkbox', { name: '2 selected' }).uncheck();
+  // Partly selected (a dash, not a tick): clicking clears the selection.
+  await bar(page).getByRole('checkbox', { name: '2 selected' }).click();
+  await expect(bar(page)).toContainText('Select all 3 files');
 
   await row(page, 'sample.png').locator('select.to').selectOption('pdf');
   await convertAll(page);
@@ -524,4 +526,30 @@ test('settings sit with the files they change; selected files change together', 
   await row(page, 'notes.md').getByRole('checkbox', { name: 'Select notes.md' }).check();
   await row(page, 'two-pages.pdf').getByRole('checkbox', { name: 'Select two-pages.pdf' }).check();
   await expect(g).toContainText('These files have no format in common.');
+});
+
+test('convert one file from its row, or just the selected ones', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'sample.png', 'people.json', 'notes.md');
+  const png = row(page, 'sample.png');
+  const json = row(page, 'people.json');
+  const md = row(page, 'notes.md');
+
+  // A row's own button converts only that file.
+  await json.getByRole('button', { name: 'Convert people.json' }).click();
+  await expect(json).toHaveAttribute('data-status', 'done');
+  await expect(png).toHaveAttribute('data-status', 'ready');
+  await expect(json.getByRole('button', { name: 'Convert people.json' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Convert 2 files' })).toBeEnabled();
+
+  // With a selection, the main button converts just those.
+  await png.getByRole('checkbox', { name: 'Select sample.png' }).check();
+  await page.getByRole('button', { name: 'Convert 1 selected file' }).click();
+  await expect(png).toHaveAttribute('data-status', 'done');
+  await expect(md).toHaveAttribute('data-status', 'ready');
+  await expect(page.getByRole('button', { name: 'Selected files converted' })).toBeDisabled();
+
+  // A changed setting brings the row's button back.
+  await png.locator('select.to').selectOption('jpeg');
+  await expect(png.getByRole('button', { name: 'Convert sample.png' })).toBeVisible();
 });
