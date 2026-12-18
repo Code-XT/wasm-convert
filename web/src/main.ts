@@ -228,11 +228,35 @@ function bindRow(item: Item) {
     video.onloadeddata = () => thumb.classList.add('has-preview');
     video.onerror = () => video.remove();
     thumb.querySelector('img')!.replaceWith(video);
-  } else if (item.previewUrl) {
+  } else {
+    // Also used for the result preview, so set up even without an input preview.
     const img = thumb.querySelector('img')!;
     img.onload = () => thumb.classList.add('has-preview');
-    img.onerror = () => img.removeAttribute('src');
-    img.src = item.previewUrl;
+    img.onerror = () => {
+      img.removeAttribute('src');
+      thumb.classList.remove('has-preview');
+    };
+    if (item.previewUrl) img.src = item.previewUrl;
+  }
+}
+
+/** The thumbnail shows the result once an image is converted, the original otherwise. */
+function renderThumb(item: Item) {
+  const thumb = item.el.querySelector<HTMLDivElement>('.thumb')!;
+  const img = thumb.querySelector('img');
+  const out = item.output;
+  const result = item.status === 'done' && out && out.parts === 1 && !!item.target && IMAGE_PREVIEW.includes(item.target);
+  thumb.classList.toggle('is-result', !!result);
+  const fmt = result ? item.target : item.det.format;
+  thumb.querySelector('.thumb-fmt')!.textContent = fmt ? FORMATS[fmt].ext.toUpperCase() : '?';
+  if (!img) return; // a video preview stays as it is
+  const want = result ? out!.url : item.previewUrl;
+  img.alt = result ? `Preview of ${out!.name}` : '';
+  if (!want) {
+    img.removeAttribute('src');
+    thumb.classList.remove('has-preview');
+  } else if (img.getAttribute('src') !== want) {
+    img.src = want;
   }
 }
 
@@ -242,10 +266,11 @@ function render(item: Item) {
   const media = !!item.det.format && !['data', 'document'].includes(categoryOf(item));
   row.toggleAttribute('data-grew', media && !!item.output && item.output.blob.size > item.file.size);
   row.querySelector('.name')!.textContent = item.file.name;
+  row.querySelector('.to')!.setAttribute('aria-label', `Convert ${item.file.name} to`);
+  row.querySelector('.remove')!.setAttribute('aria-label', `Remove ${item.file.name}`);
   row.querySelector('.bytes')!.textContent = formatBytes(item.file.size);
 
   const fmtLabel = item.det.format ? FORMATS[item.det.format].label : '?';
-  row.querySelector('.thumb-fmt')!.textContent = item.det.format ? FORMATS[item.det.format].ext.toUpperCase() : '?';
   row.querySelector('.from')!.textContent = item.det.animated ? `${fmtLabel}*` : fmtLabel;
   if (item.det.animated) row.querySelector('.from')!.setAttribute('title', 'Animated GIF');
 
@@ -258,6 +283,8 @@ function render(item: Item) {
   const bar = row.querySelector<HTMLDivElement>('.bar')!;
   bar.hidden = !(item.status === 'converting' && item.progress !== null);
   bar.querySelector('span')!.style.width = `${Math.round((item.progress ?? 0) * 100)}%`;
+  bar.setAttribute('aria-valuenow', String(Math.round((item.progress ?? 0) * 100)));
+  renderThumb(item);
 
   const out = row.querySelector('.out')!;
   if (item.status === 'done' && item.output) {
@@ -266,6 +293,7 @@ function render(item: Item) {
       download: item.output.name,
       title: item.output.name,
       textContent: `Download ${formatBytes(item.output.blob.size)}`,
+      ariaLabel: `Download ${item.output.name}, ${formatBytes(item.output.blob.size)}`,
     }));
   } else if (isBusy(item) && item.abort) {
     const cancel = el('button', { type: 'button', textContent: 'Cancel' });
@@ -283,6 +311,8 @@ function renderProgress(item: Item) {
   const bar = row.querySelector<HTMLDivElement>('.bar')!;
   bar.hidden = item.progress === null;
   bar.querySelector('span')!.style.width = `${Math.round((item.progress ?? 0) * 100)}%`;
+  bar.setAttribute('aria-valuenow', String(Math.round((item.progress ?? 0) * 100)));
+  renderThumb(item);
 }
 
 function stateText(item: Item): string {
@@ -536,7 +566,7 @@ convertBtn.addEventListener('click', () => {
     render(item);
   }
   updateControls();
-  for (const item of jobs) void convertItem(item);
+  void Promise.all(jobs.map(convertItem)).then(() => announceBatch(jobs));
 });
 
 async function convertItem(item: Item) {
@@ -587,6 +617,17 @@ async function convertItem(item: Item) {
   if (items.includes(item)) render(item);
   updateControls();
   void refreshEngines();
+}
+
+/** One message for screen readers when a batch ends, rather than one per file. */
+function announceBatch(jobs: Item[]) {
+  const done = jobs.filter((i) => i.status === 'done').length;
+  const failed = jobs.filter((i) => i.status === 'error').length;
+  const parts = [];
+  if (done) parts.push(done === 1 ? '1 file converted' : `${done} files converted`);
+  if (failed) parts.push(failed === 1 ? '1 file could not be converted' : `${failed} files could not be converted`);
+  if (!done && !failed) parts.push('Conversion cancelled');
+  $('announce').textContent = `${parts.join(', ')}.`;
 }
 
 function friendlyError(err: unknown): string {

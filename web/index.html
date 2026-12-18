@@ -56,6 +56,7 @@
     </section>
 
     <section class="files" id="files-section" hidden aria-label="Files">
+      <p class="visually-hidden" id="announce" role="status" aria-live="polite"></p>
       <ul class="files-list" id="files"></ul>
       <div class="files-foot">
         <button type="button" class="secondary" id="combine" hidden>Combine into one PDF</button>
@@ -83,8 +84,8 @@
         <select class="to" aria-label="Convert this file to"></select>
       </div>
       <div class="state-box">
-        <p class="state" aria-live="polite"></p>
-        <div class="bar" hidden><span></span></div>
+        <p class="state"></p>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progress" hidden><span></span></div>
       </div>
       <div class="out"></div>
       <button type="button" class="remove" aria-label="Remove file">×</button>

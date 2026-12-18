@@ -38,6 +38,11 @@ test('loads without any converter, then fetches only the one a file needs', asyn
   await group(page, 'image').getByRole('combobox', { name: 'Convert image to' }).selectOption('jpeg');
   await convertAll(page);
   await expect(row(page, 'sample.png')).toHaveAttribute('data-status', 'done');
+  // The thumbnail now shows the result, and screen readers hear one summary.
+  await expect(row(page, 'sample.png').getByRole('img', { name: 'Preview of sample.jpg' })).toBeVisible();
+  await expect(page.locator('#announce')).toHaveText('1 file converted.');
+  await expect(page.getByRole('button', { name: 'Remove sample.png' })).toBeEnabled();
+  await expect(page.getByRole('link', { name: /^Download sample\.jpg, / })).toBeVisible();
 
   const { name, bytes } = await download(page, row(page, 'sample.png'));
   expect(name).toBe('sample.jpg');
