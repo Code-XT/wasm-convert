@@ -1,0 +1,34 @@
+[package]
+name = "image-rs-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Image conversion engine (Rust -> WebAssembly) for wasm-convert"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# AVIF encoding through rav1e. Off by default: big and slow on wasm32.
+avif = ["image/avif"]
+
+[dependencies]
+# No rayon (no threads in a plain wasm32 build); only the formats we ship.
+image = { version = "0.25.10", default-features = false, features = [
+    "png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "qoi", "tga", "pnm",
+] }
+# SVG -> raster. "text" is off for now: there are no system fonts in the browser.
+resvg = { version = "0.51.0", default-features = false, features = ["raster-images"] }
+# Must match the installed wasm-bindgen CLI exactly.
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]
