@@ -50,15 +50,13 @@
 
     <section class="groups" id="groups" hidden aria-label="Conversion settings">
       <div id="group-rows"></div>
-      <div class="actions">
-        <button type="button" class="primary" id="convert">Convert</button>
-      </div>
     </section>
 
     <section class="files" id="files-section" hidden aria-label="Files">
       <p class="visually-hidden" id="announce" role="status" aria-live="polite"></p>
       <ul class="files-list" id="files"></ul>
       <div class="files-foot">
+        <button type="button" class="primary" id="convert">Convert</button>
         <button type="button" class="secondary" id="combine" hidden>Combine into one PDF</button>
         <button type="button" class="secondary" id="zip" disabled>Download all as zip</button>
         <button type="button" class="link" id="clear">Clear list</button>
@@ -68,13 +66,16 @@
 
   <footer class="foot">
     <p>Files never leave this device.</p>
-    <ul class="engines" id="engines"></ul>
+    <details class="offline">
+      <summary id="offline-summary">Converters</summary>
+      <ul class="engines" id="engines"></ul>
+    </details>
     <p><button type="button" class="link" id="save-all" hidden></button></p>
   </footer>
 
   <template id="row">
     <li class="file">
-      <div class="thumb"><img alt="" /><span class="thumb-fmt"></span></div>
+      <div class="thumb"><img alt="" decoding="async" loading="lazy" /><span class="thumb-fmt"></span></div>
       <div class="meta">
         <p class="name"></p>
         <p class="bytes"></p>

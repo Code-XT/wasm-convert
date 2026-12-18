@@ -85,6 +85,7 @@ const combineBtn = $<HTMLButtonElement>('combine');
 const appStatus = $('app-status');
 const enginesList = $<HTMLUListElement>('engines');
 const saveAllBtn = $<HTMLButtonElement>('save-all');
+const offlineSummary = $<HTMLElement>('offline-summary');
 const rowTpl = $<HTMLTemplateElement>('row');
 
 const items: Item[] = [];
@@ -729,12 +730,19 @@ async function preload(spec: EngineSpec) {
   renderEngines();
   try {
     await getEngine(spec);
-    const cached = (await ensureCached(spec)) || (await isCached(spec));
-    engineState.set(spec.id, cached ? 'cached' : 'loaded');
   } catch {
     engineState.set(spec.id, 'failed');
+    renderEngines();
+    return;
   }
+  // Ready to convert now; saving it for offline use carries on quietly.
+  engineState.set(spec.id, 'loaded');
   renderEngines();
+  const cached = (await ensureCached(spec).catch(() => false)) || (await isCached(spec));
+  if (cached && engineState.get(spec.id) === 'loaded') {
+    engineState.set(spec.id, 'cached');
+    renderEngines();
+  }
 }
 
 /**
@@ -818,6 +826,10 @@ function renderEngines() {
   );
 
   const missing = ENGINES.filter((s) => engineState.get(s.id) !== 'cached');
+  const saved = ENGINES.length - missing.length;
+  offlineSummary.textContent = canCache
+    ? `${saved} of ${ENGINES.length} converters saved for offline use`
+    : 'Converters download the first time you need them';
   saveAllBtn.hidden = !canCache || missing.length === 0;
   saveAllBtn.disabled = savingAll;
   // Engines share some files, so the sum is an upper bound.
