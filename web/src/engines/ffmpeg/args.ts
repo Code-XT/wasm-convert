@@ -112,7 +112,7 @@ export function buildArgs(from: Fmt, to: Fmt, o: ConvertOpts, probe: Probe): str
   }
 
   if (to === 'gif') {
-    const size = fitFilter(o, from === 'gif' ? 0 : 480);
+    const size = fitFilter(o);
     const chain = ['fps=12', size, 'split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer'];
     return ['-an', '-filter_complex', chain.filter(Boolean).join(','), '-loop', '0'];
   }

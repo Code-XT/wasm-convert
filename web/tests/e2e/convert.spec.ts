@@ -399,3 +399,25 @@ test('a long video conversion shows progress and can be cancelled', async ({ pag
   await convertAll(page);
   await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
 });
+
+test('video to GIF defaults to 480p, and the Resolution menu changes it', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await addFiles(page, 'hd.mp4');
+  const r = row(page, 'hd.mp4');
+  const resolution = group(page, 'video').getByRole('combobox', { name: 'Resolution' });
+  await expect(resolution).toHaveValue('0');
+  await r.locator('select.to').selectOption('gif');
+  await expect(resolution).toHaveValue('480');
+
+  const gifSize = (b: Buffer) => [b.readUInt16LE(6), b.readUInt16LE(8)];
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  expect(gifSize((await download(page, r)).bytes)).toEqual([853, 480]);
+
+  await resolution.selectOption('0');
+  await expect(r).toHaveAttribute('data-status', 'ready');
+  await convertAll(page);
+  await expect(r).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  expect(gifSize((await download(page, r)).bytes)).toEqual([1280, 720]);
+});

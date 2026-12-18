@@ -64,13 +64,16 @@ describe('buildArgs', () => {
     expect(buildArgs('mp3', 'wav', {}, { audio: 'mp3' })).toEqual(['-vn', '-c:a', 'pcm_s16le']);
   });
 
-  it('makes GIFs with a palette, capped at 480 px wide from video', () => {
+  it('makes GIFs with a palette, at the size asked for and no other', () => {
+    // The 480p default lives in the UI, where the Resolution menu shows it.
     const args = buildArgs('mp4', 'gif', {}, probe);
     const graph = args[args.indexOf('-filter_complex') + 1];
     expect(graph).toContain('fps=12');
-    expect(graph).toContain("min(480,iw)");
+    expect(graph).not.toContain('scale');
     expect(graph).toContain('palettegen');
     expect(args).toContain('-an');
+    const sized = buildArgs('mp4', 'gif', { maxHeight: 1080 }, probe);
+    expect(sized[sized.indexOf('-filter_complex') + 1]).toContain("min(100000,iw)':'min(1080,ih)'");
   });
 
   it('keeps animated GIF size when going to video', () => {

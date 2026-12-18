@@ -35,17 +35,19 @@ interface GroupSettings {
   quality: number;
   maxWidth: number;
   maxHeight: number;
+  /** Set once the user picks a resolution; until then GIF targets get 480p. */
+  resolutionChosen: boolean;
   pretty: boolean;
   /** SVG text: draw it with the bundled fonts (a separate download), or leave it out. */
   svgText: boolean;
 }
 
 const SETTINGS: Record<Category, GroupSettings> = {
-  image: { chosen: false, target: 'webp', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
-  data: { chosen: false, target: 'json', quality: 0, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
-  document: { chosen: false, target: 'html', quality: 85, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
-  audio: { chosen: false, target: 'mp3', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
-  video: { chosen: false, target: 'mp4', quality: 75, maxWidth: 0, maxHeight: 0, pretty: true, svgText: true },
+  image: { chosen: false, target: 'webp', quality: 85, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
+  data: { chosen: false, target: 'json', quality: 0, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
+  document: { chosen: false, target: 'html', quality: 85, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
+  audio: { chosen: false, target: 'mp3', quality: 75, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
+  video: { chosen: false, target: 'mp4', quality: 75, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
 };
 
 /** Default targets in order of preference, per kind of file. */
@@ -61,6 +63,14 @@ const PREFERRED: Record<Category, Fmt[]> = {
 const IMAGE_PREVIEW: Fmt[] = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif'];
 const VIDEO_PREVIEW: Fmt[] = ['mp4', 'webm', 'mov'];
 const RESOLUTIONS = [0, 2160, 1440, 1080, 720, 480, 360];
+/** GIFs are large (256 colours, weak compression): smaller unless asked. */
+const GIF_DEFAULT_HEIGHT = 480;
+
+/** The height bound a video job runs with: the user's pick, else the default. */
+function videoHeight(s: GroupSettings, target: Fmt | null): number {
+  if (!s.resolutionChosen && target === 'gif') return GIF_DEFAULT_HEIGHT;
+  return s.maxHeight;
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const drop = $('drop');
@@ -459,9 +469,10 @@ function resolutionField(s: GroupSettings): HTMLElement {
   select.value = String(s.maxHeight);
   select.addEventListener('change', () => {
     s.maxHeight = Number(select.value);
+    s.resolutionChosen = true;
     updateControls();
   });
-  return el('label', { className: 'field' }, el('span', { textContent: 'Resolution' }), select);
+  return el('label', { className: 'field resolution' }, el('span', { textContent: 'Resolution' }), select);
 }
 
 function prettyField(s: GroupSettings): HTMLElement {
@@ -497,8 +508,9 @@ function opts(item: Item): ConvertOpts {
   const o: ConvertOpts = {};
   if (item.target && usesQuality(source(item), item.target)) o.quality = s.quality;
   if (cat === 'image' || cat === 'video') {
+    const h = cat === 'video' ? videoHeight(s, item.target) : s.maxHeight;
     if (s.maxWidth) o.maxWidth = s.maxWidth;
-    if (s.maxHeight) o.maxHeight = s.maxHeight;
+    if (h) o.maxHeight = h;
   }
   if (cat === 'data') o.pretty = s.pretty;
   if (item.det.text) o.svgText = s.svgText;
@@ -524,6 +536,20 @@ function updateControls() {
   }
   for (const field of groupRows.querySelectorAll<HTMLElement>('.field.svg-text')) {
     field.hidden = !itemsIn('image').some((i) => i.det.text);
+  }
+  for (const select of groupRows.querySelectorAll<HTMLSelectElement>('.field.resolution select')) {
+    // Until the user picks one, show the default the jobs will actually use.
+    const s = SETTINGS.video;
+    const targets = itemsIn('video').map((i) => i.target);
+    const gifs = targets.filter((t) => t === 'gif').length;
+    const original = select.options[0];
+    if (s.resolutionChosen) {
+      original.text = 'Original';
+    } else {
+      const allGif = gifs > 0 && gifs === targets.length;
+      select.value = String(allGif ? GIF_DEFAULT_HEIGHT : 0);
+      original.text = gifs && !allGif ? `Original (GIFs ${GIF_DEFAULT_HEIGHT}p)` : 'Original';
+    }
   }
   for (const field of groupRows.querySelectorAll<HTMLElement>('.field.pretty')) {
     field.hidden = !itemsIn('data').some((i) => i.target === 'json' || i.target === 'xml');
