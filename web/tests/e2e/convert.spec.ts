@@ -35,7 +35,7 @@ test('loads without any converter, then fetches only the one a file needs', asyn
   expect(wasm.some((w) => w.startsWith('image_rs_engine'))).toBe(true);
   expect(wasm.some((w) => w.startsWith('ffmpeg') || w.startsWith('data_rs'))).toBe(false);
 
-  await group(page, 'image').getByRole('combobox', { name: 'Convert image to' }).selectOption('jpeg');
+  await row(page, 'sample.png').locator('select.to').selectOption('jpeg');
   await convertAll(page);
   await expect(row(page, 'sample.png')).toHaveAttribute('data-status', 'done');
   // The thumbnail now shows the result, and screen readers hear one summary.
@@ -52,8 +52,9 @@ test('loads without any converter, then fetches only the one a file needs', asyn
 test('lossy WebP through libwebp, lossless at quality 100', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'sample.png');
-  const g = group(page, 'image');
-  await g.getByRole('combobox', { name: 'Convert image to' }).selectOption('webp');
+  // One file: its options sit in its own row.
+  const g = row(page, 'sample.png');
+  await g.locator('select.to').selectOption('webp');
   await g.getByRole('slider', { name: 'Quality' }).fill('50');
   await convertAll(page);
   const r = row(page, 'sample.png');
@@ -106,7 +107,7 @@ test('text in SVGs: fonts download only to draw it, and can be left out', async 
   page.on('request', (r) => { if (/\.(wasm|ttf)$/.test(r.url())) fetched.push(r.url().split('/').pop()!); });
   await page.goto('/');
   await addFiles(page, 'text.svg');
-  const field = group(page, 'image').getByRole('combobox', { name: 'Text in SVGs' });
+  const field = row(page, 'text.svg').getByRole('combobox', { name: 'Text in SVGs' });
   await expect(field).toHaveValue('draw');
   await row(page, 'text.svg').locator('select.to').selectOption('png');
   await page.waitForTimeout(300);
@@ -130,6 +131,7 @@ test('converts SVG with a size bound, and zips several results', async ({ page }
   await page.goto('/');
   await addFiles(page, 'sample.svg', 'sample.png');
   const g = group(page, 'image');
+  await g.getByRole('checkbox', { name: 'Convert both images the same way' }).check();
   await g.getByRole('combobox', { name: 'Convert images to' }).selectOption('png');
   await g.getByLabel('Maximum width').fill('240');
   await convertAll(page);
@@ -146,8 +148,9 @@ test('converts SVG with a size bound, and zips several results', async ({ page }
 test('data and documents: JSON to YAML, CSV to JSON, Markdown to HTML', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'people.json', 'stock.csv', 'notes.md');
-  await expect(group(page, 'data')).toContainText('2 data files');
-  await expect(group(page, 'document')).toContainText('1 document');
+  // Two data files can share settings; a lone document has nothing to share.
+  await expect(group(page, 'data').getByRole('checkbox', { name: 'Convert both data files the same way' })).not.toBeChecked();
+  await expect(group(page, 'document')).toHaveCount(0);
   // Defaults never convert a file into its own format.
   await expect(row(page, 'people.json').locator('select.to')).toHaveValue('yaml');
   await expect(row(page, 'notes.md').locator('select.to')).toHaveValue('html');
@@ -271,8 +274,8 @@ test('video: copy into MKV, extract MP3, re-encode to WebM with progress', async
 
   // H.264 re-encode (a size bound forces it): x264 is the encoder most prone
   // to deadlock in the threaded build.
-  await group(page, 'video').getByRole('combobox', { name: 'Resolution' }).selectOption('360');
   await to.selectOption('mp4');
+  await r.getByRole('combobox', { name: 'Resolution' }).selectOption('360');
   await convertAll(page);
   await expect(r).toHaveAttribute('data-status', 'done', { timeout: 30_000 });
   expect(threads.length, 'thread workers started').toBeGreaterThan(1);
@@ -321,8 +324,8 @@ test('audio and animated GIF go through ffmpeg', async ({ page }) => {
 test('changing a setting offers to convert again', async ({ page }) => {
   await page.goto('/');
   await addFiles(page, 'sample.png');
-  const g = group(page, 'image');
-  await g.getByRole('combobox', { name: 'Convert image to' }).selectOption('jpeg');
+  const g = row(page, 'sample.png');
+  await g.locator('select.to').selectOption('jpeg');
   await convertAll(page);
   await expect(row(page, 'sample.png')).toHaveAttribute('data-status', 'done');
   await expect(page.getByRole('button', { name: 'All converted' })).toBeDisabled();
@@ -373,7 +376,7 @@ test('works offline once a converter has been used', async ({ page, context }) =
   await expect(page.locator('#app-status')).toHaveText('Works offline');
 
   await addFiles(page, 'sample.png', 'stock.csv');
-  await group(page, 'image').getByRole('combobox', { name: 'Convert image to' }).selectOption('bmp');
+  await row(page, 'sample.png').locator('select.to').selectOption('bmp');
   await convertAll(page);
   await expect(page.locator('.file[data-status="done"]')).toHaveCount(2);
   const { bytes } = await download(page, row(page, 'sample.png'));
@@ -405,7 +408,7 @@ test('video to GIF defaults to 480p, and the Resolution menu changes it', async 
   await page.goto('/');
   await addFiles(page, 'hd.mp4');
   const r = row(page, 'hd.mp4');
-  const resolution = group(page, 'video').getByRole('combobox', { name: 'Resolution' });
+  const resolution = r.getByRole('combobox', { name: 'Resolution' });
   await expect(resolution).toHaveValue('0');
   await r.locator('select.to').selectOption('gif');
   await expect(resolution).toHaveValue('480');
@@ -467,4 +470,43 @@ test('"Save all" makes every converter work offline, and asks to keep storage', 
     }
   }
   expect(failed).toEqual([]);
+});
+
+test('settings sit with the files they change; the group option is opt-in', async ({ page }) => {
+  await page.goto('/');
+  await addFiles(page, 'clip.mp4', 'long.mp4', 'notes.md', 'two-pages.pdf');
+  const a = row(page, 'clip.mp4');
+  const b = row(page, 'long.mp4');
+
+  // Each option is labelled for what it changes, and only shown when the target uses it.
+  await a.locator('select.to').selectOption('m4a');
+  await expect(a.getByRole('slider', { name: 'Audio quality' })).toBeVisible();
+  await expect(a.getByRole('combobox', { name: 'Resolution' })).toHaveCount(0);
+  await a.locator('select.to').selectOption('webm');
+  await expect(a.getByRole('slider', { name: 'Video quality' })).toBeVisible();
+  await expect(a.getByRole('combobox', { name: 'Resolution' })).toBeVisible();
+  await a.locator('select.to').selectOption('mkv');
+  await expect(a.getByRole('slider')).toHaveCount(0); // a copy has no quality to pick
+
+  // A PDF and a web page share no target, so no group; two videos do, unticked.
+  await expect(group(page, 'document')).toHaveCount(0);
+  const g = group(page, 'video');
+  const same = g.getByRole('checkbox', { name: 'Convert both videos the same way' });
+  await expect(same).not.toBeChecked();
+  await expect(g.getByRole('combobox')).toHaveCount(0);
+  await b.locator('select.to').selectOption('mp3');
+
+  // Ticked: one target and one set of options for both, and the rows follow.
+  await same.check();
+  await g.getByRole('combobox', { name: 'Convert videos to' }).selectOption('gif');
+  await expect(a.locator('select.to')).toHaveValue('gif');
+  await expect(b.locator('select.to')).toHaveValue('gif');
+  await expect(b.locator('select.to')).toBeDisabled();
+  await expect(g.getByRole('combobox', { name: 'Resolution' })).toHaveValue('480');
+  await expect(a.locator('.opts')).toBeHidden();
+
+  // Unticked: each row is its own again.
+  await same.uncheck();
+  await expect(b.locator('select.to')).toBeEnabled();
+  await expect(b.getByRole('combobox', { name: 'Resolution' })).toBeVisible();
 });

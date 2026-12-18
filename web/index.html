@@ -58,7 +58,7 @@
       <div class="files-foot">
         <button type="button" class="primary" id="convert">Convert</button>
         <button type="button" class="secondary" id="combine" hidden>Combine into one PDF</button>
-        <button type="button" class="secondary" id="zip" disabled>Download all as zip</button>
+        <button type="button" class="secondary" id="zip" hidden>Download all as zip</button>
         <button type="button" class="link" id="clear">Clear list</button>
       </div>
     </section>
@@ -85,6 +85,7 @@
         <span class="arrow" aria-hidden="true"></span>
         <select class="to" aria-label="Convert this file to"></select>
       </div>
+      <fieldset class="opts"></fieldset>
       <div class="state-box">
         <p class="state"></p>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progress" hidden><span></span></div>

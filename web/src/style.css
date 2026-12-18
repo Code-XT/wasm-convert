@@ -165,9 +165,13 @@ button, input, select { font: inherit; color: inherit; }
 /* ---------- Settings, one row per kind of file ---------- */
 #group-rows { display: flex; flex-direction: column; gap: 0.75rem; }
 
-/* One line per kind of file: the pair, then its settings, labels beside controls. */
-.group {
+/* Only for two or more files of a kind: a checkbox, and when ticked, one set of choices. */
+.group { display: flex; flex-direction: column; gap: 0.6rem; }
+.same { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; cursor: pointer; width: fit-content; }
+.same input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--cobalt); }
+.group-body {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem;
+  padding-left: 1.65rem;
 }
 
 .group-pair {
@@ -175,9 +179,7 @@ button, input, select { font: inherit; color: inherit; }
   font-size: var(--s1);
   font-weight: 700;
   font-variation-settings: 'wdth' 75;
-  min-width: 14rem;
 }
-.group-pair .count { white-space: nowrap; }
 
 .field { display: flex; align-items: center; gap: 0.5rem; font-size: var(--s-1); color: var(--ink-soft); border: 0; padding: 0; margin: 0; min-width: 0; }
 .field > span, .field > legend { font-weight: 600; padding: 0; }
@@ -275,7 +277,24 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .group-pair select { border-color: var(--rule); background-color: var(--surface); }
 .pair .to:hover:not(:disabled) { border-color: var(--rule); background-color: var(--surface); }
 /* As wide as the chosen format, so the arrow sits by the name (where supported). */
-.pair .to, .group-pair select { field-sizing: content; min-width: 4.5rem; }
+.pair .to, .group-pair select { field-sizing: content; }
+@supports not (field-sizing: content) { .pair .to, .group-pair select { min-width: 4.5rem; } }
+/* Set by the group: shown as chosen, not as broken. */
+.file.is-shared .pair .to:disabled { opacity: 1; cursor: default; }
+
+/* The options line sits under the first line, which keeps its own columns. */
+.state-box { grid-row: 1; grid-column: 4; }
+.out { grid-row: 1; grid-column: 5; }
+.remove { grid-row: 1; grid-column: 6; }
+
+/* A file's own options, only those its target uses. */
+.opts {
+  grid-row: 2;
+  grid-column: 2 / -2;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem;
+  border: 0; padding: 0; margin: -0.35rem 0 0; min-width: 0;
+}
+.opts:empty { display: none; }
 
 .state-box { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
 .state { font-size: var(--s-1); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -366,12 +385,15 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     grid-template-areas:
       'thumb meta remove'
       'thumb pair pair'
+      '. opts opts'
       'state state out';
     row-gap: 0.5rem;
   }
   .thumb { grid-area: thumb; width: 3rem; height: 3rem; align-self: start; }
   .meta { grid-area: meta; }
   .pair { grid-area: pair; }
+  .opts { grid-area: opts; margin: 0; gap: 0.5rem 1.25rem; }
+  .group-body { padding-left: 0; }
   .pair .from { min-width: 0; text-align: left; }
   .state-box { grid-area: state; }
   .out { grid-area: out; justify-self: end; }

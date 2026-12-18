@@ -26,12 +26,14 @@ interface Item {
   output?: { blob: Blob; url: string; name: string; key: string; parts: number };
   previewUrl?: string;
   el: HTMLLIElement;
+  /** This file's own options, used unless its group shares one set. */
+  set: Settings;
+  /** What the row's option controls were built for; rebuilt only when it changes. */
+  optsKey?: string;
 }
 
-interface GroupSettings {
-  target: Fmt;
-  /** Set once the user picks a target for the group; until then defaults avoid no-op conversions. */
-  chosen: boolean;
+/** Options a conversion can take. Only those the target uses are shown. */
+interface Settings {
   quality: number;
   maxWidth: number;
   maxHeight: number;
@@ -42,13 +44,17 @@ interface GroupSettings {
   svgText: boolean;
 }
 
-const SETTINGS: Record<Category, GroupSettings> = {
-  image: { chosen: false, target: 'webp', quality: 85, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
-  data: { chosen: false, target: 'json', quality: 0, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
-  document: { chosen: false, target: 'html', quality: 85, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
-  audio: { chosen: false, target: 'mp3', quality: 75, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
-  video: { chosen: false, target: 'mp4', quality: 75, maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true },
-};
+/** "Convert all … the same way": off until the user ticks it. */
+interface GroupSettings {
+  same: boolean;
+  target: Fmt;
+  set: Settings;
+}
+
+const DEFAULT_QUALITY: Record<Category, number> = { image: 85, data: 0, document: 85, audio: 75, video: 75 };
+const freshSettings = (cat: Category): Settings => ({
+  quality: DEFAULT_QUALITY[cat], maxWidth: 0, maxHeight: 0, resolutionChosen: false, pretty: true, svgText: true,
+});
 
 /** Default targets in order of preference, per kind of file. */
 const PREFERRED: Record<Category, Fmt[]> = {
@@ -60,6 +66,10 @@ const PREFERRED: Record<Category, Fmt[]> = {
   video: ['mp4', 'webm', 'gif'],
 };
 
+const SETTINGS = Object.fromEntries(
+  CATEGORIES.map((c) => [c.id, { same: false, target: PREFERRED[c.id][0], set: freshSettings(c.id) }]),
+) as Record<Category, GroupSettings>;
+
 const IMAGE_PREVIEW: Fmt[] = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif'];
 const VIDEO_PREVIEW: Fmt[] = ['mp4', 'webm', 'mov'];
 const RESOLUTIONS = [0, 2160, 1440, 1080, 720, 480, 360];
@@ -67,7 +77,7 @@ const RESOLUTIONS = [0, 2160, 1440, 1080, 720, 480, 360];
 const GIF_DEFAULT_HEIGHT = 480;
 
 /** The height bound a video job runs with: the user's pick, else the default. */
-function videoHeight(s: GroupSettings, target: Fmt | null): number {
+function videoHeight(s: Settings, target: Fmt | null): number {
   if (!s.resolutionChosen && target === 'gif') return GIF_DEFAULT_HEIGHT;
   return s.maxHeight;
 }
@@ -102,11 +112,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
-const source = (i: Item): Source => ({
-  format: i.det.format!,
-  animated: i.det.animated,
-  text: !!i.det.text && SETTINGS.image.svgText,
-});
+/** For listing targets: these don't depend on the file's options. */
+const baseSource = (i: Item): Source => ({ format: i.det.format!, animated: i.det.animated, text: !!i.det.text });
+/** For routing to an engine: SVG text left out needs no fonts. */
+const source = (i: Item): Source => ({ ...baseSource(i), text: !!i.det.text && settingsOf(i).svgText });
 const categoryOf = (i: Item): Category => FORMATS[i.det.format!].category;
 const isBusy = (i: Item) => i.status === 'queued' || i.status === 'loading' || i.status === 'converting';
 
@@ -173,6 +182,7 @@ async function addFiles(files: File[]) {
       message: det.format ? '' : unsupportedMessage(det),
       progress: null,
       el: rowTpl.content.firstElementChild!.cloneNode(true) as HTMLLIElement,
+      set: freshSettings(det.format ? FORMATS[det.format].category : 'image'),
     };
     if (det.format && (IMAGE_PREVIEW.includes(det.format) || VIDEO_PREVIEW.includes(det.format))) {
       item.previewUrl = URL.createObjectURL(file);
@@ -209,9 +219,9 @@ function targetLabel(to: Fmt, from?: Fmt | null): string {
 function pickTarget(item: Item): Fmt | null {
   const from = item.det.format;
   if (!from) return null;
-  const options = targetsFor(source(item));
-  const s = SETTINGS[categoryOf(item)];
-  if (options.includes(s.target) && (s.chosen || s.target !== from)) return s.target;
+  const options = targetsFor(baseSource(item));
+  const cat = categoryOf(item);
+  if (sharing(cat) && options.includes(SETTINGS[cat].target)) return SETTINGS[cat].target;
   const preferred = PREFERRED[categoryOf(item)].find((f) => f !== from && options.includes(f));
   return preferred ?? options.find((f) => f !== from) ?? options[0] ?? null;
 }
@@ -222,7 +232,7 @@ function bindRow(item: Item) {
   const row = item.el;
   const sel = row.querySelector<HTMLSelectElement>('.to')!;
   if (item.det.format) {
-    for (const f of targetsFor(source(item))) sel.add(new Option(targetLabel(f, item.det.format), f));
+    for (const f of targetsFor(baseSource(item))) sel.add(new Option(targetLabel(f, item.det.format), f));
   }
   sel.addEventListener('change', () => {
     item.target = sel.value as Fmt;
@@ -288,8 +298,12 @@ function render(item: Item) {
 
   const sel = row.querySelector<HTMLSelectElement>('.to')!;
   if (item.target) sel.value = item.target;
-  sel.disabled = isBusy(item);
+  const shared = !!item.det.format && sharing(categoryOf(item));
+  sel.disabled = isBusy(item) || shared;
+  row.classList.toggle('is-shared', shared);
+  sel.title = shared ? 'Set for the whole group above' : '';
   row.querySelector<HTMLButtonElement>('.remove')!.disabled = isBusy(item);
+  renderOpts(item);
 
   row.querySelector('.state')!.textContent = stateText(item);
   const bar = row.querySelector<HTMLDivElement>('.bar')!;
@@ -372,88 +386,146 @@ function itemsIn(cat: Category): Item[] {
   return convertible().filter((i) => categoryOf(i) === cat);
 }
 
-/** Rebuilds the settings rows. Called when files or targets change, not on every keystroke. */
+/**
+ * Files of one kind that can share a target: at least two, with a target in
+ * common. Only these get the "same way" option.
+ */
+function groupable(cat: Category): { members: Item[]; options: Fmt[] } | null {
+  const members = itemsIn(cat);
+  if (members.length < 2) return null;
+  const options = members.map((i) => targetsFor(baseSource(i))).reduce((a, b) => a.filter((f) => b.includes(f)));
+  return options.length ? { members, options } : null;
+}
+
+/** Whether a kind of file is converted the same way, by the group's choices. */
+function sharing(cat: Category): boolean {
+  return SETTINGS[cat].same && !!groupable(cat);
+}
+
+function settingsOf(item: Item): Settings {
+  const cat = categoryOf(item);
+  return sharing(cat) ? SETTINGS[cat].set : item.set;
+}
+
+/** Rebuilds the group bar. Called when files or targets change, not on every keystroke. */
 function renderGroups() {
   const rows: HTMLElement[] = [];
   for (const c of CATEGORIES) {
-    const members = itemsIn(c.id);
-    if (!members.length) continue;
-    rows.push(groupRow(c.id, members, members.length === 1 ? c.one : c.many));
+    const g = groupable(c.id);
+    if (g) rows.push(groupRow(c.id, g, c.many));
   }
   groupRows.replaceChildren(...rows);
+  groupsSection.hidden = rows.length === 0;
   updateControls();
 }
 
-function groupRow(cat: Category, members: Item[], noun: string): HTMLElement {
+function groupRow(cat: Category, g: { members: Item[]; options: Fmt[] }, noun: string): HTMLElement {
   const s = SETTINGS[cat];
   const row = el('div', { className: 'group' });
   row.dataset.category = cat;
+  const n = g.members.length;
 
-  // "3 images -> [WebP]": targets every file in the group can reach.
-  const common = members
-    .map((i) => targetsFor(source(i)))
-    .reduce((a, b) => a.filter((f) => b.includes(f)));
-  const options = common.length ? common : targetsFor(source(members[0]));
-  if (!s.chosen || !options.includes(s.target)) {
-    // A default some file actually changes into: for a lone JSON file, YAML rather than JSON.
-    const useful = (f: Fmt) => options.includes(f) && members.some((m) => m.det.format !== f);
-    s.target = PREFERRED[cat].find(useful) ?? options.find(useful) ?? options[0];
-  }
+  const box = el('input', { type: 'checkbox', checked: s.same });
+  box.addEventListener('change', () => {
+    s.same = box.checked;
+    if (s.same) {
+      // Start from the first file's choices, so ticking the box changes as little as possible.
+      const first = g.members[0];
+      s.target = first.target && g.options.includes(first.target) ? first.target : defaultTarget(cat, g);
+      s.set = { ...first.set };
+    }
+    applyGroup(cat);
+    renderGroups();
+  });
+  row.append(el('label', { className: 'same' }, box, n === 2 ? `Convert both ${noun} the same way` : `Convert all ${n} ${noun} the same way`));
+  if (!s.same) return row;
 
+  if (!g.options.includes(s.target)) s.target = defaultTarget(cat, g);
   const select = el('select');
   select.setAttribute('aria-label', `Convert ${noun} to`);
-  const allPdf = members.every((m) => m.det.format === 'pdf');
-  for (const f of options) select.add(new Option(targetLabel(f, allPdf ? 'pdf' : null), f));
+  const allPdf = g.members.every((m) => m.det.format === 'pdf');
+  for (const f of g.options) select.add(new Option(targetLabel(f, allPdf ? 'pdf' : null), f));
   select.value = s.target;
   select.addEventListener('change', () => {
     s.target = select.value as Fmt;
-    s.chosen = true;
-    for (const item of members) {
-      if (item.pinned || isBusy(item)) continue;
-      item.target = pickTarget(item);
-      preloadFor(item);
-      render(item);
-    }
-    updateControls();
+    applyGroup(cat);
+    renderGroups();
   });
-  row.append(el('div', { className: 'group-pair' },
-    el('span', { className: 'count', textContent: `${members.length} ${noun}` }),
-    el('span', { className: 'arrow', ariaHidden: 'true' }),
-    select,
-  ));
-
-  // Documents: only PDFs rendered to JPEG or WebP; hidden otherwise.
-  row.append(qualityField(cat, s));
-  if (cat === 'image') row.append(fitField(s), svgTextField(s));
-  if (cat === 'video') row.append(resolutionField(s));
-  if (cat === 'data') row.append(prettyField(s));
+  const body = el('div', { className: 'group-body' },
+    el('div', { className: 'group-pair' }, el('span', { className: 'arrow', ariaHidden: 'true' }), select),
+    ...optionFields(s.set, g.members, s.target, () => updateControls()),
+  );
+  row.append(body);
   return row;
 }
 
-function qualityField(cat: Category, s: GroupSettings): HTMLElement {
-  const out = el('output', { textContent: String(s.quality) });
-  const hint = el('span', { className: 'hint' });
-  const input = el('input', { type: 'range', min: '1', max: '100', value: String(s.quality) });
-  input.setAttribute('aria-label', 'Quality');
-  const field = el('label', { className: 'field quality' }, el('span', {}, 'Quality ', out, ' ', hint), input);
-  field.dataset.category = cat;
-  input.addEventListener('input', () => {
-    s.quality = Number(input.value);
-    out.textContent = input.value;
-    updateControls();
-  });
-  return field;
+/** A default some file actually changes into: for JSON and CSV, YAML rather than JSON. */
+function defaultTarget(cat: Category, g: { members: Item[]; options: Fmt[] }): Fmt {
+  const useful = (f: Fmt) => g.options.includes(f) && g.members.some((m) => m.det.format !== f);
+  return PREFERRED[cat].find(useful) ?? g.options.find(useful) ?? g.options[0];
 }
 
-function fitField(s: GroupSettings): HTMLElement {
+/** Points every idle file of a kind at the group's target, or back to its own choice. */
+function applyGroup(cat: Category) {
+  for (const item of itemsIn(cat)) {
+    if (isBusy(item)) continue;
+    if (sharing(cat)) item.target = SETTINGS[cat].target;
+    preloadFor(item);
+    render(item);
+  }
+}
+
+/** The option controls a target uses, labelled for what they change. */
+function optionFields(set: Settings, files: Item[], target: Fmt, changed: () => void): HTMLElement[] {
+  const cat = categoryOf(files[0]);
+  const kind = FORMATS[target].category;
+  const fields: HTMLElement[] = [];
+  if (files.some((i) => usesQuality(baseSource(i), target))) {
+    const label = kind === 'audio' ? 'Audio quality' : cat === 'video' && kind === 'video' ? 'Video quality' : 'Quality';
+    const lossless = () => target === 'webp' && set.quality === 100 && files.some((i) => i.det.format !== 'gif');
+    fields.push(qualityField(set, label, lossless, changed));
+  }
+  if (cat === 'image' && kind === 'image') fields.push(fitField(set, changed));
+  if (cat === 'video' && kind !== 'audio') fields.push(resolutionField(set, target, changed));
+  if (target === 'json' || target === 'xml') fields.push(prettyField(set, target, changed));
+  if (files.some((i) => i.det.text)) fields.push(svgTextField(set, changed));
+  return fields;
+}
+
+/** A row's own option controls, hidden while its group shares one set. */
+function renderOpts(item: Item) {
+  const box = item.el.querySelector<HTMLFieldSetElement>('.opts')!;
+  const shared = !!item.det.format && sharing(categoryOf(item));
+  const key = `${item.target}|${shared}`;
+  box.disabled = isBusy(item);
+  if (item.optsKey === key) return;
+  item.optsKey = key;
+  box.replaceChildren(...(item.target && !shared ? optionFields(item.set, [item], item.target, () => updateControls()) : []));
+}
+
+function qualityField(set: Settings, label: string, lossless: () => boolean, changed: () => void): HTMLElement {
+  const out = el('output', { textContent: String(set.quality) });
+  const hint = el('span', { className: 'hint', textContent: lossless() ? '(lossless)' : '' });
+  const input = el('input', { type: 'range', min: '1', max: '100', value: String(set.quality) });
+  input.setAttribute('aria-label', label);
+  input.addEventListener('input', () => {
+    set.quality = Number(input.value);
+    out.textContent = input.value;
+    hint.textContent = lossless() ? '(lossless)' : '';
+    changed();
+  });
+  return el('label', { className: 'field quality' }, el('span', {}, `${label} `, out, ' ', hint), input);
+}
+
+function fitField(set: Settings, changed: () => void): HTMLElement {
   const num = (placeholder: string, label: string, key: 'maxWidth' | 'maxHeight') => {
     const input = el('input', { type: 'number', min: '1', placeholder, inputMode: 'numeric' });
     input.setAttribute('aria-label', label);
-    if (s[key]) input.value = String(s[key]);
+    if (set[key]) input.value = String(set[key]);
     input.addEventListener('input', () => {
       const v = Math.floor(Number(input.value));
-      s[key] = Number.isFinite(v) && v > 0 ? v : 0;
-      updateControls();
+      set[key] = Number.isFinite(v) && v > 0 ? v : 0;
+      changed();
     });
     return input;
   };
@@ -465,48 +537,47 @@ function fitField(s: GroupSettings): HTMLElement {
   );
 }
 
-function resolutionField(s: GroupSettings): HTMLElement {
+function resolutionField(set: Settings, target: Fmt, changed: () => void): HTMLElement {
   const select = el('select');
   for (const r of RESOLUTIONS) select.add(new Option(r ? `${r}p` : 'Original', String(r)));
-  select.value = String(s.maxHeight);
+  // Until the user picks one, show the default the job will actually use.
+  select.value = String(videoHeight(set, target));
   select.addEventListener('change', () => {
-    s.maxHeight = Number(select.value);
-    s.resolutionChosen = true;
-    updateControls();
+    set.maxHeight = Number(select.value);
+    set.resolutionChosen = true;
+    changed();
   });
   return el('label', { className: 'field resolution' }, el('span', { textContent: 'Resolution' }), select);
 }
 
-function prettyField(s: GroupSettings): HTMLElement {
+function prettyField(set: Settings, target: Fmt, changed: () => void): HTMLElement {
   const select = el('select');
   select.add(new Option('Readable', 'pretty'));
   select.add(new Option('Compact', 'compact'));
-  select.value = s.pretty ? 'pretty' : 'compact';
+  select.value = set.pretty ? 'pretty' : 'compact';
   select.addEventListener('change', () => {
-    s.pretty = select.value === 'pretty';
-    updateControls();
+    set.pretty = select.value === 'pretty';
+    changed();
   });
-  const field = el('label', { className: 'field pretty' }, el('span', { textContent: 'JSON and XML layout' }), select);
-  return field;
+  return el('label', { className: 'field pretty' }, el('span', { textContent: `${FORMATS[target].label} layout` }), select);
 }
 
-function svgTextField(s: GroupSettings): HTMLElement {
+function svgTextField(set: Settings, changed: () => void): HTMLElement {
   const spec = ENGINES.find((e) => e.conversions.some((g) => g.needs === 'text'));
   const select = el('select');
   select.add(new Option(`Draw it (fonts: ${formatBytes(spec?.approxBytes ?? 0)} download)`, 'draw'));
   select.add(new Option('Leave it out', 'skip'));
-  select.value = s.svgText ? 'draw' : 'skip';
+  select.value = set.svgText ? 'draw' : 'skip';
   select.addEventListener('change', () => {
-    s.svgText = select.value === 'draw';
-    for (const item of itemsIn('image')) if (item.det.text) render(item);
-    updateControls();
+    set.svgText = select.value === 'draw';
+    changed();
   });
   return el('label', { className: 'field svg-text' }, el('span', { textContent: 'Text in SVGs' }), select);
 }
 
 function opts(item: Item): ConvertOpts {
   const cat = categoryOf(item);
-  const s = SETTINGS[cat];
+  const s = settingsOf(item);
   const o: ConvertOpts = {};
   if (item.target && usesQuality(source(item), item.target)) o.quality = s.quality;
   if (cat === 'image' || cat === 'video') {
@@ -529,33 +600,6 @@ function todo(): Item[] {
 }
 
 function updateControls() {
-  for (const field of groupRows.querySelectorAll<HTMLElement>('.field.quality')) {
-    const cat = field.dataset.category as Category;
-    const members = itemsIn(cat);
-    field.hidden = !members.some((i) => i.target && usesQuality(source(i), i.target));
-    const webp = members.some((i) => i.target === 'webp' && i.det.format !== 'gif');
-    field.querySelector('.hint')!.textContent = webp && SETTINGS[cat].quality === 100 ? '(lossless)' : '';
-  }
-  for (const field of groupRows.querySelectorAll<HTMLElement>('.field.svg-text')) {
-    field.hidden = !itemsIn('image').some((i) => i.det.text);
-  }
-  for (const select of groupRows.querySelectorAll<HTMLSelectElement>('.field.resolution select')) {
-    // Until the user picks one, show the default the jobs will actually use.
-    const s = SETTINGS.video;
-    const targets = itemsIn('video').map((i) => i.target);
-    const gifs = targets.filter((t) => t === 'gif').length;
-    const original = select.options[0];
-    if (s.resolutionChosen) {
-      original.text = 'Original';
-    } else {
-      const allGif = gifs > 0 && gifs === targets.length;
-      select.value = String(allGif ? GIF_DEFAULT_HEIGHT : 0);
-      original.text = gifs && !allGif ? `Original (GIFs ${GIF_DEFAULT_HEIGHT}p)` : 'Original';
-    }
-  }
-  for (const field of groupRows.querySelectorAll<HTMLElement>('.field.pretty')) {
-    field.hidden = !itemsIn('data').some((i) => i.target === 'json' || i.target === 'xml');
-  }
   for (const item of items) {
     if (item.status === 'done' && item.output && item.output.key !== jobKey(item)) {
       item.status = 'ready';
@@ -567,7 +611,8 @@ function updateControls() {
   convertBtn.disabled = n === 0;
   convertBtn.textContent =
     n === 0 ? (busy ? 'Converting…' : 'All converted') : n === 1 ? 'Convert 1 file' : `Convert ${n} files`;
-  zipBtn.disabled = items.filter((i) => i.status === 'done').length < 2;
+  // Offered once there is more than one result to bundle.
+  zipBtn.hidden = items.filter((i) => i.status === 'done').length < 2;
   if (!combining) {
     const n = combinable().length;
     combineBtn.hidden = n < 2;
@@ -576,7 +621,6 @@ function updateControls() {
 }
 
 function layout() {
-  groupsSection.hidden = convertible().length === 0;
   filesSection.hidden = items.length === 0;
   drop.classList.toggle('is-compact', items.length > 0);
   $('drop-title').textContent = items.length ? 'Drop more files here' : 'Drop files here to convert them';
@@ -707,11 +751,14 @@ combineBtn.addEventListener('click', async () => {
 zipBtn.addEventListener('click', async () => {
   const done = items.filter((i) => i.status === 'done' && i.output);
   zipBtn.disabled = true;
-  const blob = await zipFiles(done.map((i) => ({ name: i.output!.name, blob: i.output!.blob })));
-  const a = el('a', { href: URL.createObjectURL(blob), download: 'converted.zip' });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-  updateControls();
+  try {
+    const blob = await zipFiles(done.map((i) => ({ name: i.output!.name, blob: i.output!.blob })));
+    const a = el('a', { href: URL.createObjectURL(blob), download: 'converted.zip' });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  } finally {
+    zipBtn.disabled = false;
+  }
 });
 
 /* ---------- Offline state ---------- */
