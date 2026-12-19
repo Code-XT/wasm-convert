@@ -117,6 +117,27 @@ header Cross-Origin-Embedder-Policy require-corp
 The app loads nothing from other origins, so `require-corp` blocks nothing. Anything added later from
 another origin (analytics, a CDN font) would need a `Cross-Origin-Resource-Policy` header or CORS.
 
+## Deploying
+
+Pushes to `main` deploy to Vercel through GitHub Actions (`.github/workflows/deploy.yml`). The workflow
+builds the engines and the app, runs every test and the size checks, and only then deploys `web/dist`.
+Vercel builds nothing itself: its build machines have no Rust, and `vercel.json` tells it to take
+`web/dist` as it is, with the headers above.
+
+One-time setup:
+
+1. Link the repository to a new Vercel project from the repository root:
+   `npx vercel login`, then `npx vercel link`. Don't connect the Git repository in Vercel's dashboard,
+   or Vercel will try to build it too. `vercel.json` turns Vercel's own Git deploys off.
+2. `.vercel/project.json` now holds the project's `orgId` and `projectId`.
+3. Create a token at vercel.com/account/tokens.
+4. In the GitHub repository, under Settings, Secrets and variables, Actions, add `VERCEL_TOKEN`,
+   `VERCEL_ORG_ID` (the `orgId`) and `VERCEL_PROJECT_ID` (the `projectId`).
+5. Push to `main`, or run the Deploy workflow by hand from the Actions tab.
+
+The free Hobby plan allows 100 MB per deployment; the site is about 83 MB, most of it the two ffmpeg
+builds, and `just size` fails before a deployment would.
+
 ## Trying it on a phone
 
 `just preview --host` (or `just dev --host`) serves the app on your network and prints the address,

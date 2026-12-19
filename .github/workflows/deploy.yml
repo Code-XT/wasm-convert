@@ -1,0 +1,80 @@
+# Builds the engines and the app, runs every test, then deploys web/dist to
+# Vercel. Vercel's build machines have no Rust, so nothing is built there:
+# vercel.json tells `vercel build` to take web/dist as it is.
+#
+# Needs three repository secrets: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
+# (see "Deploying" in the README).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push supersedes a deploy still in progress.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust with the WebAssembly target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            engines/image-rs
+            engines/data-rs
+            engines/docs-rs
+
+      - name: Install wasm-pack and just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.1,just
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        run: just setup
+
+      - name: Install the test browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      # Builds everything (engines, then the app into web/dist) and runs the
+      # Rust, unit and browser tests. A failure stops the deploy.
+      - name: Build and test
+        run: just test
+
+      - name: Check download sizes
+        run: just size
+
+      - name: Install the Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Deploy to Vercel
+        run: |
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"

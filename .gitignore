@@ -5,3 +5,6 @@ web/src/engines/*/pkg/
 web/src/engines/*/pkg-text/
 test-results/
 playwright-report/
+
+# Vercel CLI link (project and team ids)
+.vercel/

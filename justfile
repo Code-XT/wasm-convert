@@ -56,8 +56,10 @@ size: build
     #!/usr/bin/env bash
     set -euo pipefail
     cd web/dist/assets
-    check() { local name=$1 bytes=$2 budget=$3; echo "$name: $bytes bytes gz (budget $budget)"; [ "$bytes" -le "$budget" ]; }
+    check() { local name=$1 bytes=$2 budget=$3 unit=${4:-gz}; echo "$name: $bytes bytes $unit (budget $budget)"; [ "$bytes" -le "$budget" ]; }
     check "initial JS" "$(cat index-*.js | gzip -9 | wc -c)" 51200
+    # Vercel's free (Hobby) plan takes at most 100 MB per deployment, uncompressed.
+    check "whole site" "$(du -sb .. | cut -f1)" 104857600 uncompressed
     check "image engine" "$(cat image_rs_engine_bg-*.wasm webp_enc_simd-*.wasm | gzip -9 | wc -c)" 2097152
     check "data engine" "$(gzip -9 -c data_rs_engine_bg-*.wasm | wc -c)" 524288
     check "docs engine" "$(gzip -9 -c docs_rs_engine_bg-*.wasm | wc -c)" 524288
