@@ -6,5 +6,6 @@ web/src/engines/*/pkg-text/
 test-results/
 playwright-report/
 
-# Vercel CLI link (project and team ids)
+# Vercel CLI link (project and team ids) and the token it pulls into .env.local
 .vercel/
+.env*
